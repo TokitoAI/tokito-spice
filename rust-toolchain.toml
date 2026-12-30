@@ -1,0 +1,5 @@
+# Keep formatting and lint rules reproducible. CI also tests the MSRV.
+[toolchain]
+channel = "1.96.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

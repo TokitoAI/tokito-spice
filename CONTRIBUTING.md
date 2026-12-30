@@ -1,5 +1,8 @@
 # Contributing to Tokito SPICE
 
+The checkout pins Rust 1.96.0 for linting and formatting. CI also runs the
+solver suite with the minimum supported Rust version, 1.95.0.
+
 Start with a small, self-contained deck you can share. For solver issues,
 include your Rust version, OS, exact command, analysis settings, expected
 values with units and observed results. When comparing with another solver,
