@@ -1,0 +1,8 @@
+Level-1 MOS square-law distortion (HD3 must vanish)
+VDD vdd 0 5
+Vin g 0 DC 1.5 AC 1 DISTOF1 0.05
+RD vdd d 2k
+M1 d g 0 0 nm W=10u L=1u
+.model nm NMOS(LEVEL=1 VTO=0.5 KP=200u)
+.disto dec 1 1k 10k
+.end

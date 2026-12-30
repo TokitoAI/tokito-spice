@@ -1,0 +1,7 @@
+Diode with series resistance, DC sweep
+V1 in 0 0
+R1 in a 1k
+D1 a 0 dm
+.model dm D(IS=2e-14 N=1.8 RS=5)
+.dc V1 0 5 0.25
+.end

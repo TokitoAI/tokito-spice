@@ -1,0 +1,13 @@
+Inverting amplifier with a finite-gain macro op amp (subckt)
+Vin in 0 0
+Rin in m 10k
+Rf m out 47k
+RL out 0 2k
+X1 0 m out oa
+.subckt oa p n o
+Rd p n 1meg
+E1 x 0 p n 2e5
+Ro x o 75
+.ends oa
+.dc Vin -1 1 0.25
+.end

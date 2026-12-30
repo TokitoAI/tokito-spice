@@ -1,0 +1,6 @@
+RC response to a piecewise-linear drive
+V1 in 0 PWL(0 0 1m 0 1.5m 5 3m 5 3.5m 2 6m 2)
+R1 in out 2k
+C1 out 0 0.5u
+.tran 10u 6m 0 10u
+.end

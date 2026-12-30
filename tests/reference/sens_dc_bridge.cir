@@ -1,0 +1,10 @@
+DC sensitivity of a differential bridge output
+V1 s 0 12
+I1 0 a 1m
+R1 s a 1k
+R2 a 0 2.2k
+R3 s b 3.3k
+R4 b 0 4.7k
+R5 a b 10k
+.sens v(a,b)
+.end

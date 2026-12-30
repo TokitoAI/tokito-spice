@@ -1,0 +1,9 @@
+N-channel JFET self-bias
+VDD vdd 0 15
+RD vdd d 3.3k
+RG g 0 1meg
+RS s 0 1k
+J1 d g s njf1
+.model njf1 NJF(VTO=-2.2 BETA=1.1m LAMBDA=0.025)
+.op
+.end

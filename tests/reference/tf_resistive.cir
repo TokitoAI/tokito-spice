@@ -1,0 +1,8 @@
+Transfer function of a resistive network
+V1 in 0 1
+R1 in a 2.2k
+R2 a 0 3.3k
+R3 a out 1.5k
+R4 out 0 1k
+.tf v(out) V1
+.end

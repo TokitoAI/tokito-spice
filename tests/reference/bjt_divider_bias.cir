@@ -1,0 +1,10 @@
+NPN divider bias with Early effect
+VCC vcc 0 12
+R1 vcc b 47k
+R2 b 0 10k
+RC vcc c 2.2k
+RE e 0 470
+Q1 c b e npn1
+.model npn1 NPN(IS=5e-15 BF=150 VAF=80 BR=2)
+.op
+.end

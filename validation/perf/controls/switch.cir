@@ -1,0 +1,10 @@
+Switch tracks a triangular drive
+V1 ctrl 0 pwl(0 -1 2m 1 4m -1)
+V2 in 0 1
+S1 in out ctrl 0 sw
+R1 out 0 1k
+.model sw SW(Ron=1 Roff=1e9 Vt=0 Vh=0.5)
+.options pivrel=1e-3
+.save v(out)
+.tran 100u 4m
+.end

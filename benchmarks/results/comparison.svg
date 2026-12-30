@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 480" role="img" aria-labelledby="title desc">
+<title id="title">Tokito and ngspice process benchmark</title>
+<desc id="desc">Median wall time, CPU time, and peak memory across four matched circuits.</desc>
+<rect width="900" height="480" rx="22" fill="#111827"/>
+<g font-family="system-ui,sans-serif" fill="#eef2ff">
+<text x="28" y="42" font-size="25" fill="#eef2ff">Four circuits, two SPICE engines</text>
+<text x="28" y="69" font-size="14" fill="#a9b5cc">Process medians · scales shared within each column</text>
+<circle cx="630" cy="39" r="5" fill="#55e5ca"/>
+<text x="641" y="44" font-size="14" fill="#eef2ff">Tokito</text>
+<circle cx="750" cy="39" r="5" fill="#b5a4ff"/>
+<text x="761" y="44" font-size="14" fill="#eef2ff">ngspice</text>
+<text x="151" y="110" font-size="16" fill="#eef2ff">Wall time · ms</text>
+<text x="28" y="161" font-size="14" fill="#eef2ff">Diode DC</text>
+<rect x="151" y="135" width="160" height="14" rx="4" fill="#293449"/>
+<rect x="151" y="135" width="101.212" height="14" rx="4" fill="#55e5ca"/>
+<text x="318" y="147" font-size="12" fill="#eef2ff">1262.09</text>
+<rect x="151" y="161" width="160" height="14" rx="4" fill="#293449"/>
+<rect x="151" y="161" width="2.755" height="14" rx="4" fill="#b5a4ff"/>
+<text x="318" y="173" font-size="12" fill="#eef2ff">34.36</text>
+<text x="28" y="244" font-size="14" fill="#eef2ff">RC AC</text>
+<rect x="151" y="218" width="160" height="14" rx="4" fill="#293449"/>
+<rect x="151" y="218" width="6.036" height="14" rx="4" fill="#55e5ca"/>
+<text x="318" y="230" font-size="12" fill="#eef2ff">75.26</text>
+<rect x="151" y="244" width="160" height="14" rx="4" fill="#293449"/>
+<rect x="151" y="244" width="2.805" height="14" rx="4" fill="#b5a4ff"/>
+<text x="318" y="256" font-size="12" fill="#eef2ff">34.97</text>
+<text x="28" y="327" font-size="14" fill="#eef2ff">RC transient</text>
+<rect x="151" y="301" width="160" height="14" rx="4" fill="#293449"/>
+<rect x="151" y="301" width="160.000" height="14" rx="4" fill="#55e5ca"/>
+<text x="318" y="313" font-size="12" fill="#eef2ff">1995.16</text>
+<rect x="151" y="327" width="160" height="14" rx="4" fill="#293449"/>
+<rect x="151" y="327" width="5.744" height="14" rx="4" fill="#b5a4ff"/>
+<text x="318" y="339" font-size="12" fill="#eef2ff">71.63</text>
+<text x="28" y="410" font-size="14" fill="#eef2ff">Grid OP</text>
+<rect x="151" y="384" width="160" height="14" rx="4" fill="#293449"/>
+<rect x="151" y="384" width="4.506" height="14" rx="4" fill="#55e5ca"/>
+<text x="318" y="396" font-size="12" fill="#eef2ff">56.19</text>
+<rect x="151" y="410" width="160" height="14" rx="4" fill="#293449"/>
+<rect x="151" y="410" width="4.752" height="14" rx="4" fill="#b5a4ff"/>
+<text x="318" y="422" font-size="12" fill="#eef2ff">59.26</text>
+<text x="396" y="110" font-size="16" fill="#eef2ff">CPU time · ms</text>
+<rect x="396" y="135" width="160" height="14" rx="4" fill="#293449"/>
+<rect x="396" y="135" width="97.012" height="14" rx="4" fill="#55e5ca"/>
+<text x="563" y="147" font-size="12" fill="#eef2ff">1149.24</text>
+<rect x="396" y="161" width="160" height="14" rx="4" fill="#293449"/>
+<rect x="396" y="161" width="2.864" height="14" rx="4" fill="#b5a4ff"/>
+<text x="563" y="173" font-size="12" fill="#eef2ff">33.93</text>
+<rect x="396" y="218" width="160" height="14" rx="4" fill="#293449"/>
+<rect x="396" y="218" width="6.005" height="14" rx="4" fill="#55e5ca"/>
+<text x="563" y="230" font-size="12" fill="#eef2ff">71.13</text>
+<rect x="396" y="244" width="160" height="14" rx="4" fill="#293449"/>
+<rect x="396" y="244" width="2.736" height="14" rx="4" fill="#b5a4ff"/>
+<text x="563" y="256" font-size="12" fill="#eef2ff">32.41</text>
+<rect x="396" y="301" width="160" height="14" rx="4" fill="#293449"/>
+<rect x="396" y="301" width="160.000" height="14" rx="4" fill="#55e5ca"/>
+<text x="563" y="313" font-size="12" fill="#eef2ff">1895.43</text>
+<rect x="396" y="327" width="160" height="14" rx="4" fill="#293449"/>
+<rect x="396" y="327" width="5.974" height="14" rx="4" fill="#b5a4ff"/>
+<text x="563" y="339" font-size="12" fill="#eef2ff">70.78</text>
+<rect x="396" y="384" width="160" height="14" rx="4" fill="#293449"/>
+<rect x="396" y="384" width="4.716" height="14" rx="4" fill="#55e5ca"/>
+<text x="563" y="396" font-size="12" fill="#eef2ff">55.87</text>
+<rect x="396" y="410" width="160" height="14" rx="4" fill="#293449"/>
+<rect x="396" y="410" width="4.950" height="14" rx="4" fill="#b5a4ff"/>
+<text x="563" y="422" font-size="12" fill="#eef2ff">58.64</text>
+<text x="641" y="110" font-size="16" fill="#eef2ff">Peak RSS · KiB</text>
+<rect x="641" y="135" width="160" height="14" rx="4" fill="#293449"/>
+<rect x="641" y="135" width="77.082" height="14" rx="4" fill="#55e5ca"/>
+<text x="808" y="147" font-size="12" fill="#eef2ff">7,344</text>
+<rect x="641" y="161" width="160" height="14" rx="4" fill="#293449"/>
+<rect x="641" y="161" width="135.523" height="14" rx="4" fill="#b5a4ff"/>
+<text x="808" y="173" font-size="12" fill="#eef2ff">12,912</text>
+<rect x="641" y="218" width="160" height="14" rx="4" fill="#293449"/>
+<rect x="641" y="218" width="81.029" height="14" rx="4" fill="#55e5ca"/>
+<text x="808" y="230" font-size="12" fill="#eef2ff">7,720</text>
+<rect x="641" y="244" width="160" height="14" rx="4" fill="#293449"/>
+<rect x="641" y="244" width="142.283" height="14" rx="4" fill="#b5a4ff"/>
+<text x="808" y="256" font-size="12" fill="#eef2ff">13,556</text>
+<rect x="641" y="301" width="160" height="14" rx="4" fill="#293449"/>
+<rect x="641" y="301" width="75.445" height="14" rx="4" fill="#55e5ca"/>
+<text x="808" y="313" font-size="12" fill="#eef2ff">7,188</text>
+<rect x="641" y="327" width="160" height="14" rx="4" fill="#293449"/>
+<rect x="641" y="327" width="136.489" height="14" rx="4" fill="#b5a4ff"/>
+<text x="808" y="339" font-size="12" fill="#eef2ff">13,004</text>
+<rect x="641" y="384" width="160" height="14" rx="4" fill="#293449"/>
+<rect x="641" y="384" width="95.093" height="14" rx="4" fill="#55e5ca"/>
+<text x="808" y="396" font-size="12" fill="#eef2ff">9,060</text>
+<rect x="641" y="410" width="160" height="14" rx="4" fill="#293449"/>
+<rect x="641" y="410" width="160.000" height="14" rx="4" fill="#b5a4ff"/>
+<text x="808" y="422" font-size="12" fill="#eef2ff">15,244</text>
+</g></svg>

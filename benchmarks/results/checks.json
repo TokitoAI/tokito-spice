@@ -1,0 +1,1272 @@
+[
+  {
+    "trial": 1,
+    "kind": "dc",
+    "size": 64,
+    "vectors": {
+      "v(n1)": {
+        "ratio": 5.116407636279073e-06,
+        "max_abs": 9.654581689666486e-09,
+        "max_norm": 2.1531548366981123e-09,
+        "rms_norm": 2.8975482061789965e-10,
+        "worst_index": 145,
+        "ref_at_worst": 0.7181789022850695,
+        "tokito_at_worst": 0.718178892636803,
+        "ok": true
+      },
+      "v(n32)": {
+        "ratio": 9.307731150719923e-05,
+        "max_abs": 1.159376197268358e-07,
+        "max_norm": 1.7962139150031704e-07,
+        "rms_norm": 2.2363341476130547e-08,
+        "worst_index": 142,
+        "ref_at_worst": 0.5888161142957441,
+        "tokito_at_worst": 0.5888159985840985,
+        "ok": true
+      },
+      "v(n64)": {
+        "ratio": 0.00010228811778269498,
+        "max_abs": 1.2002179716752437e-07,
+        "max_norm": 2.0034071804219854e-07,
+        "rms_norm": 2.454282632075507e-08,
+        "worst_index": 142,
+        "ref_at_worst": 0.556230524084604,
+        "tokito_at_worst": 0.5562304040628069,
+        "ok": true
+      }
+    },
+    "problems": [],
+    "tolerances": {
+      "floor": 1e-06,
+      "rtol": 0.002,
+      "span_tol": 0.0001,
+      "scale": "peak",
+      "phase_deg": null,
+      "phase_min_rel": null,
+      "axis_rtol": 1e-06
+    },
+    "points": {
+      "tokito": 1001,
+      "ngspice": 1001
+    },
+    "axis_ratio": 1.776356839045009e-10,
+    "max_ratio": 0.00010228811778269498,
+    "ok": true
+  },
+  {
+    "trial": 2,
+    "kind": "dc",
+    "size": 64,
+    "vectors": {
+      "v(n1)": {
+        "ratio": 5.116407636279073e-06,
+        "max_abs": 9.654581689666486e-09,
+        "max_norm": 2.1531548366981123e-09,
+        "rms_norm": 2.8975482061789965e-10,
+        "worst_index": 145,
+        "ref_at_worst": 0.7181789022850695,
+        "tokito_at_worst": 0.718178892636803,
+        "ok": true
+      },
+      "v(n32)": {
+        "ratio": 9.307731150719923e-05,
+        "max_abs": 1.159376197268358e-07,
+        "max_norm": 1.7962139150031704e-07,
+        "rms_norm": 2.2363341476130547e-08,
+        "worst_index": 142,
+        "ref_at_worst": 0.5888161142957441,
+        "tokito_at_worst": 0.5888159985840985,
+        "ok": true
+      },
+      "v(n64)": {
+        "ratio": 0.00010228811778269498,
+        "max_abs": 1.2002179716752437e-07,
+        "max_norm": 2.0034071804219854e-07,
+        "rms_norm": 2.454282632075507e-08,
+        "worst_index": 142,
+        "ref_at_worst": 0.556230524084604,
+        "tokito_at_worst": 0.5562304040628069,
+        "ok": true
+      }
+    },
+    "problems": [],
+    "tolerances": {
+      "floor": 1e-06,
+      "rtol": 0.002,
+      "span_tol": 0.0001,
+      "scale": "peak",
+      "phase_deg": null,
+      "phase_min_rel": null,
+      "axis_rtol": 1e-06
+    },
+    "points": {
+      "tokito": 1001,
+      "ngspice": 1001
+    },
+    "axis_ratio": 1.776356839045009e-10,
+    "max_ratio": 0.00010228811778269498,
+    "ok": true
+  },
+  {
+    "trial": 3,
+    "kind": "dc",
+    "size": 64,
+    "vectors": {
+      "v(n1)": {
+        "ratio": 5.116407636279073e-06,
+        "max_abs": 9.654581689666486e-09,
+        "max_norm": 2.1531548366981123e-09,
+        "rms_norm": 2.8975482061789965e-10,
+        "worst_index": 145,
+        "ref_at_worst": 0.7181789022850695,
+        "tokito_at_worst": 0.718178892636803,
+        "ok": true
+      },
+      "v(n32)": {
+        "ratio": 9.307731150719923e-05,
+        "max_abs": 1.159376197268358e-07,
+        "max_norm": 1.7962139150031704e-07,
+        "rms_norm": 2.2363341476130547e-08,
+        "worst_index": 142,
+        "ref_at_worst": 0.5888161142957441,
+        "tokito_at_worst": 0.5888159985840985,
+        "ok": true
+      },
+      "v(n64)": {
+        "ratio": 0.00010228811778269498,
+        "max_abs": 1.2002179716752437e-07,
+        "max_norm": 2.0034071804219854e-07,
+        "rms_norm": 2.454282632075507e-08,
+        "worst_index": 142,
+        "ref_at_worst": 0.556230524084604,
+        "tokito_at_worst": 0.5562304040628069,
+        "ok": true
+      }
+    },
+    "problems": [],
+    "tolerances": {
+      "floor": 1e-06,
+      "rtol": 0.002,
+      "span_tol": 0.0001,
+      "scale": "peak",
+      "phase_deg": null,
+      "phase_min_rel": null,
+      "axis_rtol": 1e-06
+    },
+    "points": {
+      "tokito": 1001,
+      "ngspice": 1001
+    },
+    "axis_ratio": 1.776356839045009e-10,
+    "max_ratio": 0.00010228811778269498,
+    "ok": true
+  },
+  {
+    "trial": 4,
+    "kind": "dc",
+    "size": 64,
+    "vectors": {
+      "v(n1)": {
+        "ratio": 5.116407636279073e-06,
+        "max_abs": 9.654581689666486e-09,
+        "max_norm": 2.1531548366981123e-09,
+        "rms_norm": 2.8975482061789965e-10,
+        "worst_index": 145,
+        "ref_at_worst": 0.7181789022850695,
+        "tokito_at_worst": 0.718178892636803,
+        "ok": true
+      },
+      "v(n32)": {
+        "ratio": 9.307731150719923e-05,
+        "max_abs": 1.159376197268358e-07,
+        "max_norm": 1.7962139150031704e-07,
+        "rms_norm": 2.2363341476130547e-08,
+        "worst_index": 142,
+        "ref_at_worst": 0.5888161142957441,
+        "tokito_at_worst": 0.5888159985840985,
+        "ok": true
+      },
+      "v(n64)": {
+        "ratio": 0.00010228811778269498,
+        "max_abs": 1.2002179716752437e-07,
+        "max_norm": 2.0034071804219854e-07,
+        "rms_norm": 2.454282632075507e-08,
+        "worst_index": 142,
+        "ref_at_worst": 0.556230524084604,
+        "tokito_at_worst": 0.5562304040628069,
+        "ok": true
+      }
+    },
+    "problems": [],
+    "tolerances": {
+      "floor": 1e-06,
+      "rtol": 0.002,
+      "span_tol": 0.0001,
+      "scale": "peak",
+      "phase_deg": null,
+      "phase_min_rel": null,
+      "axis_rtol": 1e-06
+    },
+    "points": {
+      "tokito": 1001,
+      "ngspice": 1001
+    },
+    "axis_ratio": 1.776356839045009e-10,
+    "max_ratio": 0.00010228811778269498,
+    "ok": true
+  },
+  {
+    "trial": 5,
+    "kind": "dc",
+    "size": 64,
+    "vectors": {
+      "v(n1)": {
+        "ratio": 5.116407636279073e-06,
+        "max_abs": 9.654581689666486e-09,
+        "max_norm": 2.1531548366981123e-09,
+        "rms_norm": 2.8975482061789965e-10,
+        "worst_index": 145,
+        "ref_at_worst": 0.7181789022850695,
+        "tokito_at_worst": 0.718178892636803,
+        "ok": true
+      },
+      "v(n32)": {
+        "ratio": 9.307731150719923e-05,
+        "max_abs": 1.159376197268358e-07,
+        "max_norm": 1.7962139150031704e-07,
+        "rms_norm": 2.2363341476130547e-08,
+        "worst_index": 142,
+        "ref_at_worst": 0.5888161142957441,
+        "tokito_at_worst": 0.5888159985840985,
+        "ok": true
+      },
+      "v(n64)": {
+        "ratio": 0.00010228811778269498,
+        "max_abs": 1.2002179716752437e-07,
+        "max_norm": 2.0034071804219854e-07,
+        "rms_norm": 2.454282632075507e-08,
+        "worst_index": 142,
+        "ref_at_worst": 0.556230524084604,
+        "tokito_at_worst": 0.5562304040628069,
+        "ok": true
+      }
+    },
+    "problems": [],
+    "tolerances": {
+      "floor": 1e-06,
+      "rtol": 0.002,
+      "span_tol": 0.0001,
+      "scale": "peak",
+      "phase_deg": null,
+      "phase_min_rel": null,
+      "axis_rtol": 1e-06
+    },
+    "points": {
+      "tokito": 1001,
+      "ngspice": 1001
+    },
+    "axis_ratio": 1.776356839045009e-10,
+    "max_ratio": 0.00010228811778269498,
+    "ok": true
+  },
+  {
+    "trial": 1,
+    "kind": "ac",
+    "size": 400,
+    "vectors": {
+      "phase(v(n100))": {
+        "ratio": 3.8539837987627834e-11,
+        "max_abs": 1.9269918993813917e-11,
+        "max_norm": 1.6972367329230472e-13,
+        "rms_norm": 3.341054386676417e-14,
+        "worst_index": 146,
+        "ref_at_worst": -12.047286501288164,
+        "tokito_at_worst": -12.047286501268895,
+        "assessed": 251,
+        "of": 251,
+        "ok": true
+      },
+      "phase(v(n200))": {
+        "ratio": 6.087930159992538e-11,
+        "max_abs": 3.043965079996269e-11,
+        "max_norm": 1.694639533317867e-13,
+        "rms_norm": 3.554847745457269e-14,
+        "worst_index": 146,
+        "ref_at_worst": -21.193483601031176,
+        "tokito_at_worst": -21.193483601000736,
+        "assessed": 251,
+        "of": 251,
+        "ok": true
+      },
+      "phase(v(n400))": {
+        "ratio": 7.5203843152849e-11,
+        "max_abs": 3.76019215764245e-11,
+        "max_norm": 2.100975370891765e-13,
+        "rms_norm": 4.313653914880153e-14,
+        "worst_index": 168,
+        "ref_at_worst": -65.0886132871381,
+        "tokito_at_worst": -65.0886132871005,
+        "assessed": 251,
+        "of": 251,
+        "ok": true
+      },
+      "v(n100)": {
+        "ratio": 2.0560983347694898e-10,
+        "max_abs": 1.0281775431053575e-12,
+        "max_norm": 1.0281776359894495e-12,
+        "rms_norm": 2.680224240432968e-13,
+        "worst_index": 73,
+        "ref_at_worst": 0.9999248731512652,
+        "tokito_at_worst": 0.999924873150237,
+        "ok": true
+      },
+      "v(n200)": {
+        "ratio": 3.915821166442912e-10,
+        "max_abs": 1.9581003485313886e-12,
+        "max_norm": 1.9581005912325914e-12,
+        "rms_norm": 4.7604563583565e-13,
+        "worst_index": 73,
+        "ref_at_worst": 0.9998969223825104,
+        "tokito_at_worst": 0.9998969223805523,
+        "ok": true
+      },
+      "v(n400)": {
+        "ratio": 5.684940388273633e-10,
+        "max_abs": 2.8427260545527133e-12,
+        "max_norm": 2.8427264305167986e-12,
+        "rms_norm": 6.64253314331943e-13,
+        "worst_index": 73,
+        "ref_at_worst": 0.9998900134297312,
+        "tokito_at_worst": 0.9998900134268884,
+        "ok": true
+      }
+    },
+    "problems": [],
+    "tolerances": {
+      "floor": 0.0,
+      "rtol": 0.005,
+      "span_tol": 1e-06,
+      "scale": "peak",
+      "phase_deg": 0.5,
+      "phase_min_rel": 1e-06,
+      "axis_rtol": 1e-09
+    },
+    "points": {
+      "tokito": 251,
+      "ngspice": 251
+    },
+    "axis_ratio": 1.6851705788000704e-05,
+    "max_ratio": 5.684940388273633e-10,
+    "ok": true
+  },
+  {
+    "trial": 2,
+    "kind": "ac",
+    "size": 400,
+    "vectors": {
+      "phase(v(n100))": {
+        "ratio": 3.8539837987627834e-11,
+        "max_abs": 1.9269918993813917e-11,
+        "max_norm": 1.6972367329230472e-13,
+        "rms_norm": 3.341054386676417e-14,
+        "worst_index": 146,
+        "ref_at_worst": -12.047286501288164,
+        "tokito_at_worst": -12.047286501268895,
+        "assessed": 251,
+        "of": 251,
+        "ok": true
+      },
+      "phase(v(n200))": {
+        "ratio": 6.087930159992538e-11,
+        "max_abs": 3.043965079996269e-11,
+        "max_norm": 1.694639533317867e-13,
+        "rms_norm": 3.554847745457269e-14,
+        "worst_index": 146,
+        "ref_at_worst": -21.193483601031176,
+        "tokito_at_worst": -21.193483601000736,
+        "assessed": 251,
+        "of": 251,
+        "ok": true
+      },
+      "phase(v(n400))": {
+        "ratio": 7.5203843152849e-11,
+        "max_abs": 3.76019215764245e-11,
+        "max_norm": 2.100975370891765e-13,
+        "rms_norm": 4.313653914880153e-14,
+        "worst_index": 168,
+        "ref_at_worst": -65.0886132871381,
+        "tokito_at_worst": -65.0886132871005,
+        "assessed": 251,
+        "of": 251,
+        "ok": true
+      },
+      "v(n100)": {
+        "ratio": 2.0560983347694898e-10,
+        "max_abs": 1.0281775431053575e-12,
+        "max_norm": 1.0281776359894495e-12,
+        "rms_norm": 2.680224240432968e-13,
+        "worst_index": 73,
+        "ref_at_worst": 0.9999248731512652,
+        "tokito_at_worst": 0.999924873150237,
+        "ok": true
+      },
+      "v(n200)": {
+        "ratio": 3.915821166442912e-10,
+        "max_abs": 1.9581003485313886e-12,
+        "max_norm": 1.9581005912325914e-12,
+        "rms_norm": 4.7604563583565e-13,
+        "worst_index": 73,
+        "ref_at_worst": 0.9998969223825104,
+        "tokito_at_worst": 0.9998969223805523,
+        "ok": true
+      },
+      "v(n400)": {
+        "ratio": 5.684940388273633e-10,
+        "max_abs": 2.8427260545527133e-12,
+        "max_norm": 2.8427264305167986e-12,
+        "rms_norm": 6.64253314331943e-13,
+        "worst_index": 73,
+        "ref_at_worst": 0.9998900134297312,
+        "tokito_at_worst": 0.9998900134268884,
+        "ok": true
+      }
+    },
+    "problems": [],
+    "tolerances": {
+      "floor": 0.0,
+      "rtol": 0.005,
+      "span_tol": 1e-06,
+      "scale": "peak",
+      "phase_deg": 0.5,
+      "phase_min_rel": 1e-06,
+      "axis_rtol": 1e-09
+    },
+    "points": {
+      "tokito": 251,
+      "ngspice": 251
+    },
+    "axis_ratio": 1.6851705788000704e-05,
+    "max_ratio": 5.684940388273633e-10,
+    "ok": true
+  },
+  {
+    "trial": 3,
+    "kind": "ac",
+    "size": 400,
+    "vectors": {
+      "phase(v(n100))": {
+        "ratio": 3.8539837987627834e-11,
+        "max_abs": 1.9269918993813917e-11,
+        "max_norm": 1.6972367329230472e-13,
+        "rms_norm": 3.341054386676417e-14,
+        "worst_index": 146,
+        "ref_at_worst": -12.047286501288164,
+        "tokito_at_worst": -12.047286501268895,
+        "assessed": 251,
+        "of": 251,
+        "ok": true
+      },
+      "phase(v(n200))": {
+        "ratio": 6.087930159992538e-11,
+        "max_abs": 3.043965079996269e-11,
+        "max_norm": 1.694639533317867e-13,
+        "rms_norm": 3.554847745457269e-14,
+        "worst_index": 146,
+        "ref_at_worst": -21.193483601031176,
+        "tokito_at_worst": -21.193483601000736,
+        "assessed": 251,
+        "of": 251,
+        "ok": true
+      },
+      "phase(v(n400))": {
+        "ratio": 7.5203843152849e-11,
+        "max_abs": 3.76019215764245e-11,
+        "max_norm": 2.100975370891765e-13,
+        "rms_norm": 4.313653914880153e-14,
+        "worst_index": 168,
+        "ref_at_worst": -65.0886132871381,
+        "tokito_at_worst": -65.0886132871005,
+        "assessed": 251,
+        "of": 251,
+        "ok": true
+      },
+      "v(n100)": {
+        "ratio": 2.0560983347694898e-10,
+        "max_abs": 1.0281775431053575e-12,
+        "max_norm": 1.0281776359894495e-12,
+        "rms_norm": 2.680224240432968e-13,
+        "worst_index": 73,
+        "ref_at_worst": 0.9999248731512652,
+        "tokito_at_worst": 0.999924873150237,
+        "ok": true
+      },
+      "v(n200)": {
+        "ratio": 3.915821166442912e-10,
+        "max_abs": 1.9581003485313886e-12,
+        "max_norm": 1.9581005912325914e-12,
+        "rms_norm": 4.7604563583565e-13,
+        "worst_index": 73,
+        "ref_at_worst": 0.9998969223825104,
+        "tokito_at_worst": 0.9998969223805523,
+        "ok": true
+      },
+      "v(n400)": {
+        "ratio": 5.684940388273633e-10,
+        "max_abs": 2.8427260545527133e-12,
+        "max_norm": 2.8427264305167986e-12,
+        "rms_norm": 6.64253314331943e-13,
+        "worst_index": 73,
+        "ref_at_worst": 0.9998900134297312,
+        "tokito_at_worst": 0.9998900134268884,
+        "ok": true
+      }
+    },
+    "problems": [],
+    "tolerances": {
+      "floor": 0.0,
+      "rtol": 0.005,
+      "span_tol": 1e-06,
+      "scale": "peak",
+      "phase_deg": 0.5,
+      "phase_min_rel": 1e-06,
+      "axis_rtol": 1e-09
+    },
+    "points": {
+      "tokito": 251,
+      "ngspice": 251
+    },
+    "axis_ratio": 1.6851705788000704e-05,
+    "max_ratio": 5.684940388273633e-10,
+    "ok": true
+  },
+  {
+    "trial": 4,
+    "kind": "ac",
+    "size": 400,
+    "vectors": {
+      "phase(v(n100))": {
+        "ratio": 3.8539837987627834e-11,
+        "max_abs": 1.9269918993813917e-11,
+        "max_norm": 1.6972367329230472e-13,
+        "rms_norm": 3.341054386676417e-14,
+        "worst_index": 146,
+        "ref_at_worst": -12.047286501288164,
+        "tokito_at_worst": -12.047286501268895,
+        "assessed": 251,
+        "of": 251,
+        "ok": true
+      },
+      "phase(v(n200))": {
+        "ratio": 6.087930159992538e-11,
+        "max_abs": 3.043965079996269e-11,
+        "max_norm": 1.694639533317867e-13,
+        "rms_norm": 3.554847745457269e-14,
+        "worst_index": 146,
+        "ref_at_worst": -21.193483601031176,
+        "tokito_at_worst": -21.193483601000736,
+        "assessed": 251,
+        "of": 251,
+        "ok": true
+      },
+      "phase(v(n400))": {
+        "ratio": 7.5203843152849e-11,
+        "max_abs": 3.76019215764245e-11,
+        "max_norm": 2.100975370891765e-13,
+        "rms_norm": 4.313653914880153e-14,
+        "worst_index": 168,
+        "ref_at_worst": -65.0886132871381,
+        "tokito_at_worst": -65.0886132871005,
+        "assessed": 251,
+        "of": 251,
+        "ok": true
+      },
+      "v(n100)": {
+        "ratio": 2.0560983347694898e-10,
+        "max_abs": 1.0281775431053575e-12,
+        "max_norm": 1.0281776359894495e-12,
+        "rms_norm": 2.680224240432968e-13,
+        "worst_index": 73,
+        "ref_at_worst": 0.9999248731512652,
+        "tokito_at_worst": 0.999924873150237,
+        "ok": true
+      },
+      "v(n200)": {
+        "ratio": 3.915821166442912e-10,
+        "max_abs": 1.9581003485313886e-12,
+        "max_norm": 1.9581005912325914e-12,
+        "rms_norm": 4.7604563583565e-13,
+        "worst_index": 73,
+        "ref_at_worst": 0.9998969223825104,
+        "tokito_at_worst": 0.9998969223805523,
+        "ok": true
+      },
+      "v(n400)": {
+        "ratio": 5.684940388273633e-10,
+        "max_abs": 2.8427260545527133e-12,
+        "max_norm": 2.8427264305167986e-12,
+        "rms_norm": 6.64253314331943e-13,
+        "worst_index": 73,
+        "ref_at_worst": 0.9998900134297312,
+        "tokito_at_worst": 0.9998900134268884,
+        "ok": true
+      }
+    },
+    "problems": [],
+    "tolerances": {
+      "floor": 0.0,
+      "rtol": 0.005,
+      "span_tol": 1e-06,
+      "scale": "peak",
+      "phase_deg": 0.5,
+      "phase_min_rel": 1e-06,
+      "axis_rtol": 1e-09
+    },
+    "points": {
+      "tokito": 251,
+      "ngspice": 251
+    },
+    "axis_ratio": 1.6851705788000704e-05,
+    "max_ratio": 5.684940388273633e-10,
+    "ok": true
+  },
+  {
+    "trial": 5,
+    "kind": "ac",
+    "size": 400,
+    "vectors": {
+      "phase(v(n100))": {
+        "ratio": 3.8539837987627834e-11,
+        "max_abs": 1.9269918993813917e-11,
+        "max_norm": 1.6972367329230472e-13,
+        "rms_norm": 3.341054386676417e-14,
+        "worst_index": 146,
+        "ref_at_worst": -12.047286501288164,
+        "tokito_at_worst": -12.047286501268895,
+        "assessed": 251,
+        "of": 251,
+        "ok": true
+      },
+      "phase(v(n200))": {
+        "ratio": 6.087930159992538e-11,
+        "max_abs": 3.043965079996269e-11,
+        "max_norm": 1.694639533317867e-13,
+        "rms_norm": 3.554847745457269e-14,
+        "worst_index": 146,
+        "ref_at_worst": -21.193483601031176,
+        "tokito_at_worst": -21.193483601000736,
+        "assessed": 251,
+        "of": 251,
+        "ok": true
+      },
+      "phase(v(n400))": {
+        "ratio": 7.5203843152849e-11,
+        "max_abs": 3.76019215764245e-11,
+        "max_norm": 2.100975370891765e-13,
+        "rms_norm": 4.313653914880153e-14,
+        "worst_index": 168,
+        "ref_at_worst": -65.0886132871381,
+        "tokito_at_worst": -65.0886132871005,
+        "assessed": 251,
+        "of": 251,
+        "ok": true
+      },
+      "v(n100)": {
+        "ratio": 2.0560983347694898e-10,
+        "max_abs": 1.0281775431053575e-12,
+        "max_norm": 1.0281776359894495e-12,
+        "rms_norm": 2.680224240432968e-13,
+        "worst_index": 73,
+        "ref_at_worst": 0.9999248731512652,
+        "tokito_at_worst": 0.999924873150237,
+        "ok": true
+      },
+      "v(n200)": {
+        "ratio": 3.915821166442912e-10,
+        "max_abs": 1.9581003485313886e-12,
+        "max_norm": 1.9581005912325914e-12,
+        "rms_norm": 4.7604563583565e-13,
+        "worst_index": 73,
+        "ref_at_worst": 0.9998969223825104,
+        "tokito_at_worst": 0.9998969223805523,
+        "ok": true
+      },
+      "v(n400)": {
+        "ratio": 5.684940388273633e-10,
+        "max_abs": 2.8427260545527133e-12,
+        "max_norm": 2.8427264305167986e-12,
+        "rms_norm": 6.64253314331943e-13,
+        "worst_index": 73,
+        "ref_at_worst": 0.9998900134297312,
+        "tokito_at_worst": 0.9998900134268884,
+        "ok": true
+      }
+    },
+    "problems": [],
+    "tolerances": {
+      "floor": 0.0,
+      "rtol": 0.005,
+      "span_tol": 1e-06,
+      "scale": "peak",
+      "phase_deg": 0.5,
+      "phase_min_rel": 1e-06,
+      "axis_rtol": 1e-09
+    },
+    "points": {
+      "tokito": 251,
+      "ngspice": 251
+    },
+    "axis_ratio": 1.6851705788000704e-05,
+    "max_ratio": 5.684940388273633e-10,
+    "ok": true
+  },
+  {
+    "trial": 1,
+    "kind": "tran",
+    "size": 80,
+    "vectors": {
+      "v(n20)": {
+        "ratio": 0.1924257889988625,
+        "max_abs": 0.0009893778670074446,
+        "max_norm": 0.0010115487597028901,
+        "rms_norm": 4.890324139142647e-05,
+        "ref_at_worst": 0.05003925623025253,
+        "tokito_at_worst": 0.049049878363245085,
+        "worst_time": 1.002634970089362e-05,
+        "union_points": 4121,
+        "ok": true
+      },
+      "v(n40)": {
+        "ratio": 0.02487823888537226,
+        "max_abs": 0.0001247461437979963,
+        "max_norm": 0.00012994776044415385,
+        "rms_norm": 9.939034573913437e-06,
+        "ref_at_worst": 0.04268201365746518,
+        "tokito_at_worst": 0.042806759801263174,
+        "worst_time": 1.005885446447034e-05,
+        "union_points": 4121,
+        "ok": true
+      },
+      "v(n80)": {
+        "ratio": 0.003199076964590331,
+        "max_abs": 1.607937791606867e-05,
+        "max_norm": 1.698248292374793e-05,
+        "rms_norm": 2.6055905307235667e-06,
+        "ref_at_worst": 0.05822970308260682,
+        "tokito_at_worst": 0.05824578246052289,
+        "worst_time": 1.024885446447034e-05,
+        "union_points": 4121,
+        "ok": true
+      }
+    },
+    "problems": [],
+    "tolerances": {
+      "floor": 1e-06,
+      "rtol": 0.005,
+      "span_tol": 0.005,
+      "scale": "pkpk",
+      "phase_deg": null,
+      "phase_min_rel": null,
+      "axis_rtol": null
+    },
+    "points": {
+      "tokito": 2063,
+      "ngspice": 2066
+    },
+    "axis_end_rel_diff": 1.6940658945086004e-16,
+    "max_ratio": 0.1924257889988625,
+    "ok": true
+  },
+  {
+    "trial": 2,
+    "kind": "tran",
+    "size": 80,
+    "vectors": {
+      "v(n20)": {
+        "ratio": 0.1924257889988625,
+        "max_abs": 0.0009893778670074446,
+        "max_norm": 0.0010115487597028901,
+        "rms_norm": 4.890324139142647e-05,
+        "ref_at_worst": 0.05003925623025253,
+        "tokito_at_worst": 0.049049878363245085,
+        "worst_time": 1.002634970089362e-05,
+        "union_points": 4121,
+        "ok": true
+      },
+      "v(n40)": {
+        "ratio": 0.02487823888537226,
+        "max_abs": 0.0001247461437979963,
+        "max_norm": 0.00012994776044415385,
+        "rms_norm": 9.939034573913437e-06,
+        "ref_at_worst": 0.04268201365746518,
+        "tokito_at_worst": 0.042806759801263174,
+        "worst_time": 1.005885446447034e-05,
+        "union_points": 4121,
+        "ok": true
+      },
+      "v(n80)": {
+        "ratio": 0.003199076964590331,
+        "max_abs": 1.607937791606867e-05,
+        "max_norm": 1.698248292374793e-05,
+        "rms_norm": 2.6055905307235667e-06,
+        "ref_at_worst": 0.05822970308260682,
+        "tokito_at_worst": 0.05824578246052289,
+        "worst_time": 1.024885446447034e-05,
+        "union_points": 4121,
+        "ok": true
+      }
+    },
+    "problems": [],
+    "tolerances": {
+      "floor": 1e-06,
+      "rtol": 0.005,
+      "span_tol": 0.005,
+      "scale": "pkpk",
+      "phase_deg": null,
+      "phase_min_rel": null,
+      "axis_rtol": null
+    },
+    "points": {
+      "tokito": 2063,
+      "ngspice": 2066
+    },
+    "axis_end_rel_diff": 1.6940658945086004e-16,
+    "max_ratio": 0.1924257889988625,
+    "ok": true
+  },
+  {
+    "trial": 3,
+    "kind": "tran",
+    "size": 80,
+    "vectors": {
+      "v(n20)": {
+        "ratio": 0.1924257889988625,
+        "max_abs": 0.0009893778670074446,
+        "max_norm": 0.0010115487597028901,
+        "rms_norm": 4.890324139142647e-05,
+        "ref_at_worst": 0.05003925623025253,
+        "tokito_at_worst": 0.049049878363245085,
+        "worst_time": 1.002634970089362e-05,
+        "union_points": 4121,
+        "ok": true
+      },
+      "v(n40)": {
+        "ratio": 0.02487823888537226,
+        "max_abs": 0.0001247461437979963,
+        "max_norm": 0.00012994776044415385,
+        "rms_norm": 9.939034573913437e-06,
+        "ref_at_worst": 0.04268201365746518,
+        "tokito_at_worst": 0.042806759801263174,
+        "worst_time": 1.005885446447034e-05,
+        "union_points": 4121,
+        "ok": true
+      },
+      "v(n80)": {
+        "ratio": 0.003199076964590331,
+        "max_abs": 1.607937791606867e-05,
+        "max_norm": 1.698248292374793e-05,
+        "rms_norm": 2.6055905307235667e-06,
+        "ref_at_worst": 0.05822970308260682,
+        "tokito_at_worst": 0.05824578246052289,
+        "worst_time": 1.024885446447034e-05,
+        "union_points": 4121,
+        "ok": true
+      }
+    },
+    "problems": [],
+    "tolerances": {
+      "floor": 1e-06,
+      "rtol": 0.005,
+      "span_tol": 0.005,
+      "scale": "pkpk",
+      "phase_deg": null,
+      "phase_min_rel": null,
+      "axis_rtol": null
+    },
+    "points": {
+      "tokito": 2063,
+      "ngspice": 2066
+    },
+    "axis_end_rel_diff": 1.6940658945086004e-16,
+    "max_ratio": 0.1924257889988625,
+    "ok": true
+  },
+  {
+    "trial": 4,
+    "kind": "tran",
+    "size": 80,
+    "vectors": {
+      "v(n20)": {
+        "ratio": 0.1924257889988625,
+        "max_abs": 0.0009893778670074446,
+        "max_norm": 0.0010115487597028901,
+        "rms_norm": 4.890324139142647e-05,
+        "ref_at_worst": 0.05003925623025253,
+        "tokito_at_worst": 0.049049878363245085,
+        "worst_time": 1.002634970089362e-05,
+        "union_points": 4121,
+        "ok": true
+      },
+      "v(n40)": {
+        "ratio": 0.02487823888537226,
+        "max_abs": 0.0001247461437979963,
+        "max_norm": 0.00012994776044415385,
+        "rms_norm": 9.939034573913437e-06,
+        "ref_at_worst": 0.04268201365746518,
+        "tokito_at_worst": 0.042806759801263174,
+        "worst_time": 1.005885446447034e-05,
+        "union_points": 4121,
+        "ok": true
+      },
+      "v(n80)": {
+        "ratio": 0.003199076964590331,
+        "max_abs": 1.607937791606867e-05,
+        "max_norm": 1.698248292374793e-05,
+        "rms_norm": 2.6055905307235667e-06,
+        "ref_at_worst": 0.05822970308260682,
+        "tokito_at_worst": 0.05824578246052289,
+        "worst_time": 1.024885446447034e-05,
+        "union_points": 4121,
+        "ok": true
+      }
+    },
+    "problems": [],
+    "tolerances": {
+      "floor": 1e-06,
+      "rtol": 0.005,
+      "span_tol": 0.005,
+      "scale": "pkpk",
+      "phase_deg": null,
+      "phase_min_rel": null,
+      "axis_rtol": null
+    },
+    "points": {
+      "tokito": 2063,
+      "ngspice": 2066
+    },
+    "axis_end_rel_diff": 1.6940658945086004e-16,
+    "max_ratio": 0.1924257889988625,
+    "ok": true
+  },
+  {
+    "trial": 5,
+    "kind": "tran",
+    "size": 80,
+    "vectors": {
+      "v(n20)": {
+        "ratio": 0.1924257889988625,
+        "max_abs": 0.0009893778670074446,
+        "max_norm": 0.0010115487597028901,
+        "rms_norm": 4.890324139142647e-05,
+        "ref_at_worst": 0.05003925623025253,
+        "tokito_at_worst": 0.049049878363245085,
+        "worst_time": 1.002634970089362e-05,
+        "union_points": 4121,
+        "ok": true
+      },
+      "v(n40)": {
+        "ratio": 0.02487823888537226,
+        "max_abs": 0.0001247461437979963,
+        "max_norm": 0.00012994776044415385,
+        "rms_norm": 9.939034573913437e-06,
+        "ref_at_worst": 0.04268201365746518,
+        "tokito_at_worst": 0.042806759801263174,
+        "worst_time": 1.005885446447034e-05,
+        "union_points": 4121,
+        "ok": true
+      },
+      "v(n80)": {
+        "ratio": 0.003199076964590331,
+        "max_abs": 1.607937791606867e-05,
+        "max_norm": 1.698248292374793e-05,
+        "rms_norm": 2.6055905307235667e-06,
+        "ref_at_worst": 0.05822970308260682,
+        "tokito_at_worst": 0.05824578246052289,
+        "worst_time": 1.024885446447034e-05,
+        "union_points": 4121,
+        "ok": true
+      }
+    },
+    "problems": [],
+    "tolerances": {
+      "floor": 1e-06,
+      "rtol": 0.005,
+      "span_tol": 0.005,
+      "scale": "pkpk",
+      "phase_deg": null,
+      "phase_min_rel": null,
+      "axis_rtol": null
+    },
+    "points": {
+      "tokito": 2063,
+      "ngspice": 2066
+    },
+    "axis_end_rel_diff": 1.6940658945086004e-16,
+    "max_ratio": 0.1924257889988625,
+    "ok": true
+  },
+  {
+    "trial": 1,
+    "kind": "op",
+    "size": 30,
+    "vectors": {
+      "v(g15_15)": {
+        "ratio": 3.777506121421918e-12,
+        "max_abs": 4.440892098500626e-15,
+        "max_norm": 7.56144414907492e-15,
+        "rms_norm": 7.56144414907492e-15,
+        "worst_index": 0,
+        "ref_at_worst": 0.5873073993469795,
+        "tokito_at_worst": 0.5873073993469751,
+        "ok": true
+      },
+      "v(g29_0)": {
+        "ratio": 8.425631618300769e-13,
+        "max_abs": 9.992007221626409e-16,
+        "max_norm": 1.686548483984628e-15,
+        "rms_norm": 1.686548483984628e-15,
+        "worst_index": 0,
+        "ref_at_worst": 0.5924530078150709,
+        "tokito_at_worst": 0.5924530078150699,
+        "ok": true
+      },
+      "v(g29_29)": {
+        "ratio": 6.5120192307480356e-12,
+        "max_abs": 2.4147350785597155e-15,
+        "max_norm": 1.3059256457019667e-14,
+        "rms_norm": 1.3059256457019667e-14,
+        "worst_index": 0,
+        "ref_at_worst": 0.1849060156301423,
+        "tokito_at_worst": 0.1849060156301399,
+        "ok": true
+      }
+    },
+    "problems": [],
+    "tolerances": {
+      "floor": 1e-06,
+      "rtol": 0.002,
+      "span_tol": 0.0,
+      "scale": "none",
+      "phase_deg": null,
+      "phase_min_rel": null,
+      "axis_rtol": null
+    },
+    "points": {
+      "tokito": 1,
+      "ngspice": 1
+    },
+    "max_ratio": 6.5120192307480356e-12,
+    "ok": true
+  },
+  {
+    "trial": 2,
+    "kind": "op",
+    "size": 30,
+    "vectors": {
+      "v(g15_15)": {
+        "ratio": 3.777506121421918e-12,
+        "max_abs": 4.440892098500626e-15,
+        "max_norm": 7.56144414907492e-15,
+        "rms_norm": 7.56144414907492e-15,
+        "worst_index": 0,
+        "ref_at_worst": 0.5873073993469795,
+        "tokito_at_worst": 0.5873073993469751,
+        "ok": true
+      },
+      "v(g29_0)": {
+        "ratio": 8.425631618300769e-13,
+        "max_abs": 9.992007221626409e-16,
+        "max_norm": 1.686548483984628e-15,
+        "rms_norm": 1.686548483984628e-15,
+        "worst_index": 0,
+        "ref_at_worst": 0.5924530078150709,
+        "tokito_at_worst": 0.5924530078150699,
+        "ok": true
+      },
+      "v(g29_29)": {
+        "ratio": 6.5120192307480356e-12,
+        "max_abs": 2.4147350785597155e-15,
+        "max_norm": 1.3059256457019667e-14,
+        "rms_norm": 1.3059256457019667e-14,
+        "worst_index": 0,
+        "ref_at_worst": 0.1849060156301423,
+        "tokito_at_worst": 0.1849060156301399,
+        "ok": true
+      }
+    },
+    "problems": [],
+    "tolerances": {
+      "floor": 1e-06,
+      "rtol": 0.002,
+      "span_tol": 0.0,
+      "scale": "none",
+      "phase_deg": null,
+      "phase_min_rel": null,
+      "axis_rtol": null
+    },
+    "points": {
+      "tokito": 1,
+      "ngspice": 1
+    },
+    "max_ratio": 6.5120192307480356e-12,
+    "ok": true
+  },
+  {
+    "trial": 3,
+    "kind": "op",
+    "size": 30,
+    "vectors": {
+      "v(g15_15)": {
+        "ratio": 3.777506121421918e-12,
+        "max_abs": 4.440892098500626e-15,
+        "max_norm": 7.56144414907492e-15,
+        "rms_norm": 7.56144414907492e-15,
+        "worst_index": 0,
+        "ref_at_worst": 0.5873073993469795,
+        "tokito_at_worst": 0.5873073993469751,
+        "ok": true
+      },
+      "v(g29_0)": {
+        "ratio": 8.425631618300769e-13,
+        "max_abs": 9.992007221626409e-16,
+        "max_norm": 1.686548483984628e-15,
+        "rms_norm": 1.686548483984628e-15,
+        "worst_index": 0,
+        "ref_at_worst": 0.5924530078150709,
+        "tokito_at_worst": 0.5924530078150699,
+        "ok": true
+      },
+      "v(g29_29)": {
+        "ratio": 6.5120192307480356e-12,
+        "max_abs": 2.4147350785597155e-15,
+        "max_norm": 1.3059256457019667e-14,
+        "rms_norm": 1.3059256457019667e-14,
+        "worst_index": 0,
+        "ref_at_worst": 0.1849060156301423,
+        "tokito_at_worst": 0.1849060156301399,
+        "ok": true
+      }
+    },
+    "problems": [],
+    "tolerances": {
+      "floor": 1e-06,
+      "rtol": 0.002,
+      "span_tol": 0.0,
+      "scale": "none",
+      "phase_deg": null,
+      "phase_min_rel": null,
+      "axis_rtol": null
+    },
+    "points": {
+      "tokito": 1,
+      "ngspice": 1
+    },
+    "max_ratio": 6.5120192307480356e-12,
+    "ok": true
+  },
+  {
+    "trial": 4,
+    "kind": "op",
+    "size": 30,
+    "vectors": {
+      "v(g15_15)": {
+        "ratio": 3.777506121421918e-12,
+        "max_abs": 4.440892098500626e-15,
+        "max_norm": 7.56144414907492e-15,
+        "rms_norm": 7.56144414907492e-15,
+        "worst_index": 0,
+        "ref_at_worst": 0.5873073993469795,
+        "tokito_at_worst": 0.5873073993469751,
+        "ok": true
+      },
+      "v(g29_0)": {
+        "ratio": 8.425631618300769e-13,
+        "max_abs": 9.992007221626409e-16,
+        "max_norm": 1.686548483984628e-15,
+        "rms_norm": 1.686548483984628e-15,
+        "worst_index": 0,
+        "ref_at_worst": 0.5924530078150709,
+        "tokito_at_worst": 0.5924530078150699,
+        "ok": true
+      },
+      "v(g29_29)": {
+        "ratio": 6.5120192307480356e-12,
+        "max_abs": 2.4147350785597155e-15,
+        "max_norm": 1.3059256457019667e-14,
+        "rms_norm": 1.3059256457019667e-14,
+        "worst_index": 0,
+        "ref_at_worst": 0.1849060156301423,
+        "tokito_at_worst": 0.1849060156301399,
+        "ok": true
+      }
+    },
+    "problems": [],
+    "tolerances": {
+      "floor": 1e-06,
+      "rtol": 0.002,
+      "span_tol": 0.0,
+      "scale": "none",
+      "phase_deg": null,
+      "phase_min_rel": null,
+      "axis_rtol": null
+    },
+    "points": {
+      "tokito": 1,
+      "ngspice": 1
+    },
+    "max_ratio": 6.5120192307480356e-12,
+    "ok": true
+  },
+  {
+    "trial": 5,
+    "kind": "op",
+    "size": 30,
+    "vectors": {
+      "v(g15_15)": {
+        "ratio": 3.777506121421918e-12,
+        "max_abs": 4.440892098500626e-15,
+        "max_norm": 7.56144414907492e-15,
+        "rms_norm": 7.56144414907492e-15,
+        "worst_index": 0,
+        "ref_at_worst": 0.5873073993469795,
+        "tokito_at_worst": 0.5873073993469751,
+        "ok": true
+      },
+      "v(g29_0)": {
+        "ratio": 8.425631618300769e-13,
+        "max_abs": 9.992007221626409e-16,
+        "max_norm": 1.686548483984628e-15,
+        "rms_norm": 1.686548483984628e-15,
+        "worst_index": 0,
+        "ref_at_worst": 0.5924530078150709,
+        "tokito_at_worst": 0.5924530078150699,
+        "ok": true
+      },
+      "v(g29_29)": {
+        "ratio": 6.5120192307480356e-12,
+        "max_abs": 2.4147350785597155e-15,
+        "max_norm": 1.3059256457019667e-14,
+        "rms_norm": 1.3059256457019667e-14,
+        "worst_index": 0,
+        "ref_at_worst": 0.1849060156301423,
+        "tokito_at_worst": 0.1849060156301399,
+        "ok": true
+      }
+    },
+    "problems": [],
+    "tolerances": {
+      "floor": 1e-06,
+      "rtol": 0.002,
+      "span_tol": 0.0,
+      "scale": "none",
+      "phase_deg": null,
+      "phase_min_rel": null,
+      "axis_rtol": null
+    },
+    "points": {
+      "tokito": 1,
+      "ngspice": 1
+    },
+    "max_ratio": 6.5120192307480356e-12,
+    "ok": true
+  }
+]

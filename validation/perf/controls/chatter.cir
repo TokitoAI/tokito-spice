@@ -1,0 +1,8 @@
+Switch with no stable state after edge
+V1 in 0 PULSE(0 1 1u 1n 1n 2u 5u)
+R1 in out 1k
+S1 out 0 out 0 sw
+.model sw SW(Ron=1 Roff=1e9 Vt=0.5 Vh=0.01)
+.save v(out)
+.tran 10n 2u
+.end

@@ -1,0 +1,8 @@
+Diode at elevated temperature (.temp, EG, XTI)
+V1 in 0 3.3
+R1 in a 2.2k
+D1 a 0 dd
+.model dd D(IS=1e-14 N=1.2 EG=1.11 XTI=3)
+.temp 60
+.op
+.end

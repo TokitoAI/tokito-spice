@@ -1,0 +1,8 @@
+Two-source resistive network, nested DC sweep (V1 inner, V2 outer)
+V1 a 0 0
+V2 b 0 0
+R1 a m 1k
+R2 m 0 2k
+R3 m b 3k
+.dc V1 0 6 2 V2 -3 3 3
+.end

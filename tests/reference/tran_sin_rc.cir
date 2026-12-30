@@ -1,0 +1,6 @@
+RC driven by a delayed offset sine
+V1 in 0 SIN(1 2 1k 0.5m 0 0)
+R1 in out 1k
+C1 out 0 100n
+.tran 5u 4m 0 5u
+.end

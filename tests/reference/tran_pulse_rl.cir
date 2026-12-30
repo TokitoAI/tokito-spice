@@ -1,0 +1,6 @@
+RL step response with finite edges and repeated pulses
+V1 in 0 PULSE(0 5 0.2m 50u 80u 0.6m 1.5m)
+L1 in out 10m
+R1 out 0 100
+.tran 5u 3.5m 0 5u
+.end

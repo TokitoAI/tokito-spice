@@ -1,0 +1,10 @@
+PNP bias with emitter resistor to the positive rail
+VEE vee 0 9
+R1 vee b 33k
+R2 b 0 22k
+RE vee e 1k
+RC c 0 1.5k
+Q1 c b e pnp1
+.model pnp1 PNP(IS=2e-15 BF=80 VAF=50 BR=3)
+.op
+.end

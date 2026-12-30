@@ -1,0 +1,15 @@
+Dependent sources G F H E
+V1 n1 0 3
+R1 n1 0 1k
+G1 0 n2 n1 0 2m
+R2 n2 0 2k
+Vs2 n2 n3 0
+R4 n3 0 1k
+F1 0 n4 Vs2 3
+R5 n4 0 500
+H1 n5 0 Vs2 250
+R6 n5 0 1k
+E1 n6 0 n1 n2 2
+R7 n6 0 5k
+.op
+.end

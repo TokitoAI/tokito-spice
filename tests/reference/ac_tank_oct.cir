@@ -1,0 +1,8 @@
+Source resistance driving a lossy parallel resonator, octave grid
+V1 in 0 DC 0 AC 1
+Rs in out 1k
+C1 out 0 0.1u
+L1 out m 10m
+RL m 0 20
+.ac oct 8 100 25.6k
+.end

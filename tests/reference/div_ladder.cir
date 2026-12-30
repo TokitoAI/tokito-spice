@@ -1,0 +1,11 @@
+Three-section resistive ladder attenuator with load
+V1 in 0 6.5
+RS1 in n1 4.7k
+RP1 n1 0 10k
+RS2 n1 n2 4.7k
+RP2 n2 0 10k
+RS3 n2 n3 4.7k
+RP3 n3 0 10k
+RL n3 0 3.3k
+.op
+.end

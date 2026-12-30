@@ -1,0 +1,7 @@
+Lead network
+V1 in 0 DC 0 AC 1
+R1 in out 10k
+C1 in out 10n
+R2 out 0 2.2k
+.pz in 0 out 0 vol pz
+.end

@@ -1,0 +1,8 @@
+PMOS transfer curve with resistive load
+VDD vdd 0 5
+VG g 0 0
+M1 d g vdd vdd pm W=40u L=2u
+RD d 0 10k
+.model pm PMOS(LEVEL=1 VTO=-0.8 KP=50u LAMBDA=0.02)
+.dc VG 0 5 0.5
+.end

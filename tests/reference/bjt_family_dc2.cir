@@ -1,0 +1,7 @@
+NPN output characteristics: nested DC sweep of VCE (inner) and IB (outer)
+VCE c 0 0
+IB 0 b 0
+Q1 c b 0 npn1
+.model npn1 NPN(IS=5e-15 BF=150 VAF=80 BR=2)
+.dc VCE 0 8 2 IB 10u 30u 10u
+.end

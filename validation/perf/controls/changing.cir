@@ -1,0 +1,10 @@
+Changing derivative with a zero output
+V1 in 0 SIN(0 1 500k)
+V2 a 0 0
+V3 b 0 0
+B1 out 0 I={ternary_fcn(v(in)>0,v(a),v(b))}
+R1 out 0 1k
+.options pivrel=1e-3
+.save v(out)
+.tran 1u 2m 0 1u
+.end

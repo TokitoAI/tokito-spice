@@ -1,0 +1,10 @@
+BJT common-emitter harmonic distortion, single tone
+VCC vcc 0 12
+Vin in 0 DC 0 AC 1 DISTOF1 0.01
+Cin in b 1000u
+R1 vcc b 1meg
+RC vcc c 4.7k
+Q1 c b 0 npn1
+.model npn1 NPN(IS=1e-15 BF=100)
+.disto dec 1 1k 10k
+.end

@@ -1,0 +1,10 @@
+Parameterized divider
+.param resistance=1k
+.subckt divider in out
+R1 in out {resistance}
+R2 out 0 {resistance}
+.ends divider
+V1 in 0 5
+X1 in out divider
+.op
+.end
