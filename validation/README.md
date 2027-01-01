@@ -79,18 +79,58 @@ MOS harmonics and intermodulation products. Differences remain in extreme
 startup, substrate leakage and multiplier scaling. The five-pin SOI check
 compares the reduced derivative evaluation with the full evaluation.
 
+The `.sens` analysis uses the general DC bias solve before differentiating
+device residuals. Roundoff in the direct resistive solve could introduce a
+small voltage drop across an unloaded resistor and make a zero derivative
+appear nonzero. The `resistive_op` regression checks that the output voltage
+of an unloaded RC network has exactly zero DC sensitivity to its resistor.
+
 In eight investigated HiSIM2 PMOS cutoff AC cases, subtracting nearly equal
 surface potentials produces different rounded channel voltage drops. The
 largest resulting terminal current discrepancy in those cases was about
 `7e-17 A`. This accounts for the magnitude and phase failures in those rows.
 
-The comparison against `17cfde2` with candidate `b89822e` yielded no usable
-comparisons for the upstream BSIM3 SOI `ring51.cir` decks. The probe timed out
-for FD and PD, and ngspice timed out for DD. For real transient plots the
-comparator can match ngspice's `v(@m…[vbs])` to Tokito's `@m…[vbs]` when the
-exact reference name is absent from the probe and the alias is unambiguous.
-With this alias the PD `RampVg2.cir` check passed both reference signals at
-the existing tolerances.
+### Stock bounded comparison
+
+The completed comparison against ngspice 47 used the same 14,204 eligible
+cases for baseline `17cfde2` and candidate `7cf6390`, with 1,344 inventory
+entries excluded. Both used the stock comparator and tolerances from
+`17cfde2`.
+
+| Outcome | Baseline | Candidate |
+| --- | ---: | ---: |
+| `PASS_FULL` | 13,867 | 13,868 |
+| `BOTH_REJECT` | 76 | 76 |
+| `FAIL_NUMERIC` | 115 | 118 |
+| `NEAR_MISS` | 16 | 16 |
+| `PASS_PARTIAL` | 34 | 34 |
+| `PROBE_ACCEPTS_REF_REJECTS` | 11 | 12 |
+| `PROBE_REFUSED` | 16 | 17 |
+| `PROBE_TIMEOUT` | 17 | 14 |
+| `REF_NONDETERMINISTIC` | 4 | 4 |
+| `REF_TIMEOUT` | 46 | 43 |
+| `REF_TOO_LARGE` | 2 | 2 |
+| **Total** | **14,204** | **14,204** |
+
+All 13,867 baseline full matches held. A serial baseline rerun reproduced
+all seven changed outcomes, each of which had timed out in the original
+baseline. The extra full match also occurred in the baseline rerun.
+The sensitivity check in `fam/multi_analysis_all` had 26 passes and 35
+missing vectors.
+
+The upstream BSIM3 SOI `ring51.cir` decks yielded no usable comparisons.
+The probe timed out for FD and PD, and ngspice timed out for DD.
+
+### SOI comparator alias check
+
+For real transient plots the updated comparator can match ngspice's
+`v(@m1[vbs])` to Tokito's `@m1[vbs]` when the exact reference name is absent
+from the probe and the alias is unambiguous. A separate check with this alias
+passed both reference signals for PD `RampVg2.cir` at the existing tolerances.
+The stock bounded comparison recorded `PASS_PARTIAL` because the probe output
+lacked one vector under its reference name.
+
+### Larger-deck checks
 
 The larger-deck checks used the harness at `83dd242` and a probe built from
 `b89822e`. The diff between these revisions affects only an AC residual test.
@@ -99,6 +139,19 @@ refused the other five at the 4,096-device expansion limit. In the separate
 paired controls, `grid40`, `tran_pwl_rc` and `rc100_tran` failed the
 byte-for-byte output check against the baseline
 preflight. Corresponding numeric values differed by at most `4.92e-15`.
+
+In a separate unbounded run at `b89822e`, all five decks refused by the
+bounded probe passed the numerical comparison. Both engines exited
+successfully and reported the same number of points on each deck. Wall times
+and peak resident memory are from this run.
+
+| Deck | Points | ngspice wall (s) | Tokito wall (s) | ngspice peak RSS (KiB) | Tokito peak RSS (KiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `grid60` | 1 | 5.656 | 1.087 | 22,184 | 17,680 |
+| `rc4000_ac` | 251 | 1.021 | 7.595 | 18,936 | 20,120 |
+| `rc4000_tran` | 2,069 | 11.042 | 6.194 | 19,244 | 23,808 |
+| `rc8000_ac` | 251 | 0.885 | 5.170 | 27,248 | 33,628 |
+| `rc8000_tran` | 2,069 | 30.191 | 33.791 | 27,196 | 40,856 |
 
 ### HICUM/L2, MESFET and HFET iteration
 
