@@ -992,6 +992,13 @@ pub(crate) fn run(
     };
     let bias = solve(c, budget)?;
     let mut local = c.clone();
+    // Sample resistor slopes with the same AC conductance as the kernel matrix.
+    // The bias was solved with DC resistance, and projection removes constants.
+    for (d, original) in local.devices.iter_mut().zip(&c.devices) {
+        if let Some(g) = passive::ac_conductance(c, original) {
+            d.value = g.recip();
+        }
+    }
     let spread = spread(&mut local, &bias)?;
     crate::analog::distortion(&mut local);
     let c = &local;
