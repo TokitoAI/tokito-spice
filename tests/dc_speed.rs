@@ -72,3 +72,17 @@ fn starts_at_zero_and_reuses_the_prepared_forward_junction() {
          .end\n",
     );
 }
+
+#[test]
+fn continues_plain_shockley_forward_sweep() {
+    compare_dc(
+        "Plain Shockley DC continuation\n\
+         V1 in 0 0\n\
+         R1 in out 1k\n\
+         D1 out 0 dm\n\
+         .model dm D(Is=1e-14)\n\
+         .save v(in) v(out) i(v1) @d1[i]\n\
+         .dc V1 0 1.4 0.01\n\
+         .end\n",
+    );
+}

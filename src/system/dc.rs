@@ -124,9 +124,12 @@ impl ForwardJunction {
         // At this ratio the reverse cubic is below floating-point resolution.
         // A hotter or unusually high-emission junction can still use the full
         // model without relying on the asymptote probe.
-        if !(sat.is_normal() && slope.is_normal() && sat > 0. && slope > 0.)
-            || !(0. ..=1.).contains(&thermal)
-            || thermal == 0.
+        if !(sat.is_normal()
+            && slope.is_normal()
+            && sat > 0.
+            && slope > 0.
+            && thermal > 0.
+            && thermal <= 1.)
         {
             return None;
         }
