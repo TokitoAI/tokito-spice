@@ -1018,9 +1018,10 @@ fn build_diode(d: &Device, temp_c: f64, tnom_c: f64, label: &str) -> Result<Core
     need(area > 0.0 && area.is_finite(), || {
         format!("{what}: area must be positive")
     })?;
-    need(m > 0.0 && m.is_finite(), || {
-        format!("{what}: multiplier m must be positive")
+    need(m >= 0.0 && m.is_finite(), || {
+        format!("{what}: multiplier m must be nonnegative and finite")
     })?;
+    let m = if m == 0. { crate::DISABLED_DEVICE_M } else { m };
     need(pj >= 0.0, || {
         format!("{what}: perimeter must not be negative")
     })?;

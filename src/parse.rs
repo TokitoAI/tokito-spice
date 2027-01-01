@@ -1600,14 +1600,17 @@ impl Parser {
                 .map_err(|e| format!("{e}; the field after the model name is the area"))?;
             params.insert("area".into(), v);
         }
-        // `m=0` takes the device out. A negligible multiplier does the same
-        // and keeps its internal nodes connected.
-        if let Some(m) = params.get_mut("m").filter(|m| **m == 0.) {
-            *m = 1e-200;
+        // Keep a standalone diode's explicit zero for gmin selection. The
+        // physical model uses a negligible multiplier to keep its nodes connected.
+        let diode = d.model.kind == "d";
+        if !diode {
+            if let Some(m) = params.get_mut("m").filter(|m| **m == 0.) {
+                *m = crate::DISABLED_DEVICE_M;
+            }
         }
         for key in ["area", "w", "l", "m"] {
             if let Some(&v) = params.get(key) {
-                if v <= 0.0 {
+                if v < 0.0 || (v == 0.0 && !(diode && key == "m")) {
                     return Err(format!("parameter `{key}` must be greater than zero"));
                 }
             }

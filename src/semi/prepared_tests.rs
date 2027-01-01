@@ -82,7 +82,7 @@ fn prepared_diode_reuses_private_junction_across_bias_and_refreshes_on_edits() {
         compare(&d, &v, temp, tnom);
         assert!(!Arc::ptr_eq(&old, &generation(&d)));
     }
-    for edit in 0..8 {
+    for edit in 0..9 {
         let old = generation(&d);
         match edit {
             0 => d.gmin = 0.01,
@@ -97,6 +97,9 @@ fn prepared_diode_reuses_private_junction_across_bias_and_refreshes_on_edits() {
             }
             6 => {
                 d.params.insert("dtemp".into(), 8.);
+            }
+            7 => {
+                d.params.insert("m".into(), 3.);
             }
             _ => {
                 d.model.params.insert("tnom".into(), 12.);
