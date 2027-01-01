@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 - 2027-01-01
 
 - Solve eligible grounded resistive operating points directly and reuse
   factors across eligible linear transient steps. Both paths support bounded

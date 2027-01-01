@@ -1,7 +1,7 @@
 [package]
 name = "tokito-spice"
 description = "Simulate SPICE circuits in Rust with DC, AC, transient and noise analysis"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 rust-version = "1.95"
 license = "MIT AND BSD-3-Clause AND ECL-2.0"
