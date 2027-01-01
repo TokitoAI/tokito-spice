@@ -656,7 +656,7 @@ mod tests {
         ];
         let mut solver = Solver::build(&rows, &mut budget).unwrap().unwrap();
         let actual = solver.solve(1., &rhs, &mut budget).unwrap().unwrap();
-        for (got, want) in actual.into_iter().zip(expected) {
+        for (got, want) in actual.iter().zip(expected) {
             assert!((got.re - want.re).abs() <= 1e-12);
             assert!((got.im - want.im).abs() <= 1e-12);
         }
