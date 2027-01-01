@@ -133,7 +133,7 @@ lacked one vector under its reference name.
 ### Larger-deck checks
 
 The larger-deck checks used the harness at `83dd242` and a probe built from
-`b89822e`. The diff between these revisions affects only an AC residual test.
+`b89822e`. The diff between these revisions affects only an AC row pivot test.
 Of the 19 decks, 14 passed the numerical comparison. The bounded probe
 refused the other five at the 4,096-device expansion limit. In the separate
 paired controls, `grid40`, `tran_pwl_rc` and `rc100_tran` failed the
