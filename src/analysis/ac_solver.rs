@@ -239,10 +239,15 @@ impl Solver {
         if ld > MAX_BAND_WIDTH || n * (kl + 1) * (kl + ku + 1) > MAX_FACTOR_WORK {
             return Ok(None);
         }
+        let tridiagonal = kl == 1 && ku == 1;
         for (i, range) in row_start.windows(2).enumerate() {
             budget.poll()?;
             for entry in &mut entries[range[0]..range[1]] {
-                entry.slot = entry.col * ld + kl + ku + i - entry.col;
+                entry.slot = if tridiagonal {
+                    i * ld + 1 + entry.col - i
+                } else {
+                    entry.col * ld + kl + ku + i - entry.col
+                };
             }
         }
         let solver = Self {
@@ -275,8 +280,6 @@ impl Solver {
         rhs: &[Z],
         budget: &mut Budget<'_>,
     ) -> Result<Option<&[Z]>, String> {
-        // A one-subdiagonal, one-superdiagonal band is common after ordering.
-        // The same algorithm uses constant strides for that layout.
         if self.kl == 1 && self.ku == 1 {
             self.solve_band::<true>(omega, rhs, budget)
         } else {
@@ -313,9 +316,11 @@ impl Solver {
             xmag,
             ..
         } = self;
-        let (kl, ku, ld) = if NARROW { (1, 1, 4) } else { (*kl, *ku, *ld) };
+        let (kl, ku, ld) = (*kl, *ku, *ld);
         data.fill(C::ZERO);
-        reach.copy_from_slice(base_reach);
+        if !NARROW {
+            reach.copy_from_slice(base_reach);
+        }
         // Load the frequency-dependent matrix, equilibrating each row by its
         // largest coefficient so pivot choices do not depend on physical units.
         for (i, &old_i) in perm.iter().enumerate() {
@@ -350,88 +355,94 @@ impl Solver {
                 data[entry.slot] = value.scale(inv);
             }
         }
-        // Apply each pivot and elimination multiplier to the right-hand side
-        // in order, while the corresponding column is still in use.
-        let min_pivot = n as f64 * f64::EPSILON;
-        for j in 0..n {
-            if j & 63 == 0 {
-                budget.poll()?;
-            }
-            let below = kl.min(n - 1 - j);
-            let diagonal = j * ld + kl + ku;
-            let mut p = j;
-            let mut best = 0.0_f64;
-            for (offset, value) in data[diagonal..=diagonal + below].iter().enumerate() {
-                let mag = value.abs1();
-                if !mag.is_finite() {
-                    return Ok(None);
-                }
-                if mag > best {
-                    best = mag;
-                    p = j + offset;
-                }
-            }
-            // A tiny pivot after equilibration can hide a nearly singular
-            // system even when its computed solution has a small residual.
-            if best <= min_pivot {
+        if NARROW {
+            if !factor_tridiagonal(data.as_chunks_mut::<4>().0, y, divisors, budget)? {
                 return Ok(None);
             }
-            if p != j {
-                let maxc = reach[j].max(reach[p]);
-                if maxc > j + kl + ku || maxc >= n {
+        } else {
+            // Apply each pivot and elimination multiplier to the right-hand side
+            // in order, while the corresponding column is still in use.
+            let min_pivot = n as f64 * f64::EPSILON;
+            for j in 0..n {
+                if j & 63 == 0 {
+                    budget.poll()?;
+                }
+                let below = kl.min(n - 1 - j);
+                let diagonal = j * ld + kl + ku;
+                let mut p = j;
+                let mut best = 0.0_f64;
+                for (offset, value) in data[diagonal..=diagonal + below].iter().enumerate() {
+                    let mag = value.abs1();
+                    if !mag.is_finite() {
+                        return Ok(None);
+                    }
+                    if mag > best {
+                        best = mag;
+                        p = j + offset;
+                    }
+                }
+                // A tiny pivot after equilibration can hide a nearly singular
+                // system even when its computed solution has a small residual.
+                if best <= min_pivot {
                     return Ok(None);
                 }
-                for c in j..=maxc {
-                    let ij = kl + ku + j - c;
-                    let ip = kl + ku + p - c;
-                    data.swap(c * ld + ij, c * ld + ip);
+                if p != j {
+                    let maxc = reach[j].max(reach[p]);
+                    if maxc > j + kl + ku || maxc >= n {
+                        return Ok(None);
+                    }
+                    for c in j..=maxc {
+                        let ij = kl + ku + j - c;
+                        let ip = kl + ku + p - c;
+                        data.swap(c * ld + ij, c * ld + ip);
+                    }
+                    reach.swap(j, p);
+                    y.swap(j, p);
                 }
-                reach.swap(j, p);
-                y.swap(j, p);
-            }
-            let pivot = data[diagonal];
-            if (pivot.re == 0. && pivot.im == 0.) || !pivot.is_finite() {
-                return Ok(None);
-            }
-            let divisor = PivotDivisor::new(pivot);
-            divisors[j] = divisor;
-            let reach_j = reach[j];
-            if reach_j < j {
-                return Ok(None);
-            }
-            let value = y[j];
-            let propagate = value.re != 0. || value.im != 0.;
-            let below_reach = &mut reach[j + 1..][..below];
-            let below_y = &mut y[j + 1..][..below];
-            for (offset, (reach_i, yi)) in below_reach.iter_mut().zip(below_y).enumerate() {
-                let entry = data[diagonal + 1 + offset];
-                if entry.re == 0. && entry.im == 0. {
-                    continue;
-                }
-                let factor = divisor.divide(entry);
-                if !factor.is_finite() {
+                let pivot = data[diagonal];
+                if (pivot.re == 0. && pivot.im == 0.) || !pivot.is_finite() {
                     return Ok(None);
                 }
-                if factor.re == 0. && factor.im == 0. {
-                    continue;
+                let divisor = PivotDivisor::new(pivot);
+                divisors[j] = divisor;
+                let reach_j = reach[j];
+                if reach_j < j {
+                    return Ok(None);
                 }
-                if propagate {
-                    *yi = yi.sub(factor.mul(value));
-                }
-                if reach_j > j {
-                    let i = j + 1 + offset;
-                    *reach_i = (*reach_i).max(reach_j);
-                    for c in j + 1..=reach_j {
-                        let u = data[c * ld + kl + ku + j - c];
-                        if u.re == 0. && u.im == 0. {
-                            continue;
+                let value = y[j];
+                let propagate = value.re != 0. || value.im != 0.;
+                let below_reach = &mut reach[j + 1..][..below];
+                let below_y = &mut y[j + 1..][..below];
+                for (offset, (reach_i, yi)) in below_reach.iter_mut().zip(below_y).enumerate() {
+                    let entry = data[diagonal + 1 + offset];
+                    if entry.re == 0. && entry.im == 0. {
+                        continue;
+                    }
+                    let factor = divisor.divide(entry);
+                    if !factor.is_finite() {
+                        return Ok(None);
+                    }
+                    if factor.re == 0. && factor.im == 0. {
+                        continue;
+                    }
+                    if propagate {
+                        *yi = yi.sub(factor.mul(value));
+                    }
+                    if reach_j > j {
+                        let i = j + 1 + offset;
+                        *reach_i = (*reach_i).max(reach_j);
+                        for c in j + 1..=reach_j {
+                            let u = data[c * ld + kl + ku + j - c];
+                            if u.re == 0. && u.im == 0. {
+                                continue;
+                            }
+                            let target = c * ld + kl + ku + i - c;
+                            let v = data[target].sub(factor.mul(u));
+                            if !v.is_finite() {
+                                return Ok(None);
+                            }
+                            data[target] = v;
                         }
-                        let target = c * ld + kl + ku + i - c;
-                        let v = data[target].sub(factor.mul(u));
-                        if !v.is_finite() {
-                            return Ok(None);
-                        }
-                        data[target] = v;
                     }
                 }
             }
@@ -440,11 +451,20 @@ impl Solver {
         let mut norm = 0.0_f64;
         for j in (0..n).rev() {
             let mut tail = y[j];
-            let end = reach[j].min(n - 1);
-            for (c, &value) in x.iter().enumerate().take(end + 1).skip(j + 1) {
-                let u = data[c * ld + kl + ku + j - c];
-                if u.re != 0. || u.im != 0. {
-                    tail = tail.sub(u.mul(value));
+            if NARROW {
+                let row = &data.as_chunks::<4>().0[j];
+                for (&u, &value) in row[2..].iter().zip(&x[j + 1..]) {
+                    if u.re != 0. || u.im != 0. {
+                        tail = tail.sub(u.mul(value));
+                    }
+                }
+            } else {
+                let end = reach[j].min(n - 1);
+                for (c, &value) in x.iter().enumerate().take(end + 1).skip(j + 1) {
+                    let u = data[c * ld + kl + ku + j - c];
+                    if u.re != 0. || u.im != 0. {
+                        tail = tail.sub(u.mul(value));
+                    }
                 }
             }
             if !tail.is_finite() {
@@ -491,6 +511,61 @@ impl Solver {
         }
         Ok(Some(out))
     }
+}
+
+/// Adjacent row pivots need at most two upper diagonals in a tridiagonal
+/// system. Store each row as (lower, diagonal, upper, pivot fill).
+fn factor_tridiagonal(
+    mut rows: &mut [[C; 4]],
+    mut rhs: &mut [C],
+    divisors: &mut [PivotDivisor],
+    budget: &mut Budget<'_>,
+) -> Result<bool, String> {
+    let min_pivot = rows.len() as f64 * f64::EPSILON;
+    for (j, divisor) in divisors.iter_mut().enumerate() {
+        if j & 63 == 0 {
+            budget.poll()?;
+        }
+        let [row, rest @ ..] = rows else {
+            return Ok(false);
+        };
+        let [value, remaining @ ..] = rhs else {
+            return Ok(false);
+        };
+        let diagonal = row[1].abs1();
+        let lower = rest.first().map_or(0., |next| next[0].abs1());
+        if !diagonal.is_finite() || !lower.is_finite() || diagonal.max(lower) <= min_pivot {
+            return Ok(false);
+        }
+        if let (Some(next), Some(next_value)) = (rest.first_mut(), remaining.first_mut()) {
+            if lower > diagonal {
+                std::mem::swap(&mut row[1], &mut next[0]);
+                std::mem::swap(&mut row[2], &mut next[1]);
+                std::mem::swap(&mut row[3], &mut next[2]);
+                std::mem::swap(value, next_value);
+            }
+            *divisor = PivotDivisor::new(row[1]);
+            if next[0].re != 0. || next[0].im != 0. {
+                let factor = divisor.divide(next[0]);
+                if !factor.is_finite() {
+                    return Ok(false);
+                }
+                *next_value = next_value.sub(factor.mul(*value));
+                next[1] = next[1].sub(factor.mul(row[2]));
+                if lower > diagonal {
+                    next[2] = next[2].sub(factor.mul(row[3]));
+                }
+                if !next[1].is_finite() || !next[2].is_finite() {
+                    return Ok(false);
+                }
+            }
+        } else {
+            *divisor = PivotDivisor::new(row[1]);
+        }
+        rows = rest;
+        rhs = remaining;
+    }
+    Ok(true)
 }
 
 fn residual_acceptable(error: C, floor: f64, scale: f64) -> bool {
@@ -634,19 +709,19 @@ mod tests {
     fn eliminates_a_complex_rhs_across_row_pivots() {
         let flag = AtomicBool::new(false);
         let mut budget = budget_with(&flag, Limits::Unbounded);
-        // Neither endpoint has a diagonal stamp, so either ordering of this
-        // path starts with a row interchange.
+        // Either ordering of this path pivots on the first column and
+        // creates upper fill with a nonzero elimination multiplier.
         let rows = [
-            sparse::Row::from([(1, (2., 0.))]),
+            sparse::Row::from([(0, (0.25, 0.)), (1, (2., 0.))]),
             sparse::Row::from([(0, (1., 0.)), (1, (4., 1.)), (2, (-1., 0.))]),
             sparse::Row::from([(1, (2., 0.)), (2, (4., 0.)), (3, (1., 1.))]),
-            sparse::Row::from([(2, (3., 0.))]),
+            sparse::Row::from([(2, (3., 0.)), (3, (0.25, 0.))]),
         ];
         let rhs = [
-            Z::new(4., 0.),
+            Z::new(4.25, 0.25),
             Z::new(6., 3.),
             Z::new(21., 3.),
-            Z::new(9., 0.),
+            Z::new(10., -0.25),
         ];
         let expected = [
             Z::new(1., 1.),
@@ -655,6 +730,7 @@ mod tests {
             Z::new(4., -1.),
         ];
         let mut solver = Solver::build(&rows, &mut budget).unwrap().unwrap();
+        assert_eq!((solver.kl, solver.ku), (1, 1));
         let actual = solver.solve(1., &rhs, &mut budget).unwrap().unwrap();
         for (got, want) in actual.iter().zip(expected) {
             assert!((got.re - want.re).abs() <= 1e-12);
