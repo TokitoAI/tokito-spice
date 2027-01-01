@@ -109,41 +109,77 @@ impl Bottom {
     }
 }
 
-// Model lookup is on the inner path of every channel evaluation. Use
-// compact slots with full string equality on collisions. At least one
-// slot stays empty, even for a model with no explicit parameters.
-struct Coefficients(Box<[Option<(String, f64)>]>);
+/// A nonzero number for a parameter name of at most 12 lowercase letters and
+/// digits, different for different names. Inlining lets literal names be packed at
+/// compile time.
+#[inline(always)]
+fn packed(key: &str) -> Option<u64> {
+    let key = key.as_bytes();
+    if key.is_empty() || key.len() > 12 {
+        return None;
+    }
+    let (mut all, mut i) = (0, 0);
+    while i < key.len() {
+        let digit = match key[i] {
+            byte @ b'0'..=b'9' => byte - b'0' + 1,
+            byte @ b'a'..=b'z' => byte - b'a' + 11,
+            _ => return None,
+        };
+        all = 37 * all + digit as u64;
+        i += 1;
+    }
+    Some(all)
+}
+
+// Model lookup is on the inner path of every channel evaluation. Compact
+// slots hold the name itself instead of a pointer to it. At least half of
+// them stay empty, where the name is zero.
+struct Coefficients {
+    slots: Box<[(u64, f64)]>,
+    other: Params,
+}
 impl Coefficients {
-    #[inline]
-    fn slot(k: &str, mask: usize) -> usize {
-        let h = k.bytes().fold(0_u32, |v, byte| {
-            v.wrapping_mul(31).wrapping_add(byte as u32)
-        });
-        h as usize & mask
+    #[inline(always)]
+    fn slot(key: u64, mask: usize) -> usize {
+        (key.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40) as usize & mask
     }
     fn new(params: Params) -> Self {
         let size = (2 * params.len() + 1).next_power_of_two();
-        let mut slots = vec![None; size];
+        let mut slots = vec![(0, 0.); size];
+        let mut other = Params::new();
         for (key, value) in params {
-            let mut i = Self::slot(&key, size - 1);
-            while slots[i].is_some() {
+            let Some(name) = packed(&key) else {
+                other.insert(key, value);
+                continue;
+            };
+            let mut i = Self::slot(name, size - 1);
+            while slots[i].0 != 0 {
                 i = (i + 1) & (size - 1);
             }
-            slots[i] = Some((key, value));
+            slots[i] = (name, value);
         }
-        Self(slots.into_boxed_slice())
+        Self {
+            slots: slots.into_boxed_slice(),
+            other,
+        }
     }
-    #[inline]
+    #[inline(always)]
     fn read(&self, key: &str, default: f64) -> f64 {
-        let mask = self.0.len() - 1;
+        let Some(key) = packed(key) else {
+            return self.other.get(key).copied().unwrap_or(default);
+        };
+        let mask = self.slots.len() - 1;
         let mut i = Self::slot(key, mask);
-        while let Some((name, value)) = &self.0[i] {
+        loop {
+            let (name, value) = self.slots[i];
             if name == key {
-                return *value;
+                return value;
+            }
+            if name == 0 {
+                return default;
             }
             i = (i + 1) & mask;
         }
-        default
     }
 }
 pub(super) struct Soi {
@@ -893,9 +929,11 @@ impl Soi {
     fn edge_width(&self, pin: usize, width: f64) -> f64 {
         width / self.segments + self.extra_edge[usize::from(pin == self.drain)]
     }
+    #[inline(always)]
     fn get(&self, k: &str, x: f64) -> f64 {
         self.p.read(k, x)
     }
+    #[inline(always)]
     fn z(&self, k: &str) -> f64 {
         self.get(k, 0.)
     }
@@ -2482,6 +2520,51 @@ impl<'a, const N: usize> Bias<'a, N> {
 mod tests {
     use super::{build, Bias, Kind};
     use std::sync::atomic::AtomicBool;
+
+    #[test]
+    fn coefficients_preserve_exact_names_and_value_bits() {
+        use super::{packed, Coefficients, Params};
+
+        let names = [
+            "a",
+            "0a",
+            "a0",
+            "z",
+            "zzzzzzzzzzzz",
+            "",
+            "vth_0",
+            "VTH0",
+            "é",
+            "zzzzzzzzzzzzz",
+        ];
+        let mut params = Params::new();
+        for (i, name) in names.into_iter().enumerate() {
+            params.insert(
+                name.into(),
+                f64::from_bits(0x7ff8_0000_0000_0000 | i as u64),
+            );
+        }
+        let size = (2 * params.len() + 1).next_power_of_two();
+        let slot = Coefficients::slot(packed("a").unwrap(), size - 1);
+        let colliding_name = (0..1000)
+            .map(|i| format!("k{i}"))
+            .find(|name| Coefficients::slot(packed(name).unwrap(), size - 1) == slot)
+            .unwrap();
+        params.insert(colliding_name, -0.);
+
+        let coefficients = Coefficients::new(params.clone());
+        for (name, value) in params.iter() {
+            assert_eq!(
+                coefficients.read(name, 1.).to_bits(),
+                value.to_bits(),
+                "{name}"
+            );
+        }
+        for absent in ["vth0", "z0", "é0", "zzzzzzzzzzzzzz"] {
+            assert_eq!(coefficients.read(absent, -1.), -1.);
+        }
+        assert_eq!(Coefficients::new(Params::new()).read("a", -1.), -1.);
+    }
 
     #[test]
     fn five_pin_evaluation_preserves_channel_derivatives() {
