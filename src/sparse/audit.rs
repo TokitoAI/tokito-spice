@@ -19,6 +19,7 @@ struct Audit {
     recordings: usize,
     hits: usize,
     flat_hits: usize,
+    stamp_hits: usize,
     flat_attempts: usize,
     fallbacks: usize,
     record: Record,
@@ -45,6 +46,9 @@ pub(super) fn recording() {
 }
 pub(super) fn flat_attempt() {
     observe(|a| a.flat_attempts += 1);
+}
+pub(super) fn stamp_hit() {
+    observe(|a| a.stamp_hits += 1);
 }
 pub(super) fn flat_hit() {
     observe(|a| a.flat_hits += 1);
@@ -624,4 +628,101 @@ fn cancellation_during_streamed_residual_stops_a_wide_row() {
         budget.poll()
     });
     assert_eq!(result.unwrap_err(), "Simulation cancelled.");
+}
+
+#[test]
+fn nonlinear_transients_reuse_stamps_and_exact_factors() {
+    let rectifier = "Diode clipper\n\
+        vin in 0 sin(0 0.8 1meg)\n\
+        r1 in out 560\n\
+        d1 out 0 dm\n\
+        c1 out 0 20p\n\
+        .model dm d(is=1e-14 cjo=2p)\n";
+    let amplifier = "JFET amplifier\n\
+        vin gate 0 sin(-0.5 0.1 1meg)\n\
+        vdd supply 0 5\n\
+        rd supply drain 2k\n\
+        rs source 0 470\n\
+        j1 drain gate source jm\n\
+        .model jm njf(vto=-2 beta=1m cgs=2p cgd=1p)\n";
+    for circuit in [rectifier, amplifier] {
+        let deck = format!("{circuit}.options pivrel=1e-3\n.tran 20n 2u\n.end\n");
+        for limits in [Limits::Unbounded, Limits::Bounded] {
+            let run = |disabled| {
+                capture(
+                    Audit {
+                        disabled,
+                        ..Default::default()
+                    },
+                    || {
+                        crate::run_with(&deck, &AtomicBool::new(false), limits)
+                            .unwrap()
+                            .0
+                    },
+                )
+            };
+            let (cold, baseline) = run(true);
+            let (cached, audit) = run(false);
+            assert_eq!(cached, cold, "{circuit}");
+            if limits.bounded() {
+                assert_eq!(audit.stamp_hits, 0);
+                assert_eq!(audit.record, baseline.record);
+            } else {
+                assert!(audit.stamp_hits > 0, "{circuit}");
+                assert!(audit.flat_hits > 0, "{circuit}");
+                assert_eq!(audit.record.solutions, baseline.record.solutions);
+            }
+        }
+    }
+}
+
+#[test]
+fn restamping_invalidates_reordered_shortened_and_rewired_loads() {
+    let flag = AtomicBool::new(false);
+    let mut budget = new_budget(&flag);
+    budget.limits = Limits::Unbounded;
+    let original = [
+        (1, 1, 1e16, 1.),
+        (1, 1, -1e16, -1.),
+        (2, 1, 0., 0.),
+        (1, 1, 2., 0.),
+        (2, 2, 1., 1.),
+    ];
+    let mut changed_values = original;
+    changed_values[2] = (2, 1, -3., 2.);
+    let mut reordered = changed_values;
+    reordered.swap(2, 3);
+    let mut rewired = changed_values;
+    rewired[2] = (1, 2, -3., 2.);
+    let mut cached = Stamps::new(3, None, budget.limits);
+    for (calls, hit) in [
+        (&original[..], false),
+        (&changed_values, true),
+        (&reordered, false),
+        (&original, false),
+        (&original[..4], false),
+        (&original, false),
+        (&rewired, false),
+        (&rewired, false),
+        (&rewired, true),
+    ] {
+        cached = cached.restamp(&mut budget).unwrap();
+        let mut cold = Stamps::new(3, None, budget.limits);
+        for &(i, j, g, c) in calls {
+            cached.stamp(i, j, g, c);
+            cold.stamp(i, j, g, c);
+        }
+        let (_, audit) = capture(Audit::default(), || {
+            cached.finish_stamps(&mut budget).unwrap()
+        });
+        assert_eq!(audit.stamp_hits, usize::from(hit));
+        for rate in [0., 1., 2.] {
+            assert_eq!(cached.transient(rate), cold.transient(rate));
+        }
+    }
+    flag.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(
+        cached.restamp(&mut budget).err().unwrap(),
+        "Simulation cancelled."
+    );
 }

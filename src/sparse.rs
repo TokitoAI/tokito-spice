@@ -144,6 +144,18 @@ pub(super) struct Stamps {
     pub(super) xfer: Vec<super::analog::TransferStamp>,
     pub(super) hfet: Vec<super::semi::hfet::Dispersion>,
     transposed: bool,
+    trail: Option<StampTrail>,
+}
+
+// Record calls in load order, including zeros and repeated contributions.
+// Coefficients are still read in sorted row order after finishing the load.
+enum StampTrail {
+    Record(Vec<(usize, usize)>),
+    Replay {
+        places: Vec<(usize, usize, usize)>,
+        sums: Vec<(f64, f64)>,
+        next: usize,
+    },
 }
 impl Stamps {
     pub(super) fn new(n: usize, pivot: Option<Pivot>, limits: Limits) -> Self {
@@ -160,9 +172,112 @@ impl Stamps {
             hfet: vec![],
             xfer: vec![],
             transposed: false,
+            trail: None,
         }
     }
+    /// Starts another load of the same equations. Bounded runs retain the
+    /// ordinary stamp path, including its entry-limit accounting.
+    pub(super) fn restamp(mut self, budget: &mut Budget<'_>) -> Result<Self, String> {
+        budget.poll()?;
+        if self.limits.bounded() || budget.limits.bounded() {
+            return Ok(Self::new(self.rows.len(), self.pivot, self.limits));
+        }
+        match self.trail.take() {
+            Some(StampTrail::Record(sites)) if !sites.is_empty() => {
+                // A zero contribution may be the only stamp at its site.
+                for chunk in sites.chunks(1024) {
+                    budget.poll()?;
+                    for &(i, j) in chunk {
+                        self.rows[i].entry(j).or_default();
+                    }
+                }
+                let mut slots = BTreeMap::new();
+                for (i, row) in self.rows.iter().enumerate() {
+                    budget.poll()?;
+                    for &j in row.keys() {
+                        slots.insert((i, j), slots.len());
+                    }
+                }
+                let mut places = Vec::with_capacity(sites.len());
+                for chunk in sites.chunks(1024) {
+                    budget.poll()?;
+                    places.extend(chunk.iter().map(|&(i, j)| (i, j, slots[&(i, j)])));
+                }
+                let mut sums = vec![(0., 0.); slots.len()];
+                sums[0].0 = 1.;
+                self.count = slots.len();
+                self.trail = Some(StampTrail::Replay {
+                    places,
+                    sums,
+                    next: 0,
+                });
+            }
+            Some(StampTrail::Replay {
+                places, mut sums, ..
+            }) => {
+                sums.fill((0., 0.));
+                sums[0].0 = 1.;
+                self.trail = Some(StampTrail::Replay {
+                    places,
+                    sums,
+                    next: 0,
+                });
+            }
+            _ => {
+                self = Self::new(self.rows.len(), self.pivot, self.limits);
+                self.trail = Some(StampTrail::Record(Vec::new()));
+            }
+        }
+        self.lines.clear();
+        self.lossy.clear();
+        self.coupled.clear();
+        self.xfer.clear();
+        self.hfet.clear();
+        Ok(self)
+    }
+
+    fn write_sums(rows: &mut [Row<(f64, f64)>], sums: &[(f64, f64)]) {
+        for (pair, &sum) in rows.iter_mut().flat_map(Row::values_mut).zip(sums) {
+            *pair = sum;
+        }
+    }
+
+    pub(super) fn finish_stamps(&mut self, budget: &mut Budget<'_>) -> Result<(), String> {
+        budget.poll()?;
+        if let Some(StampTrail::Replay { places, sums, next }) = &self.trail {
+            Self::write_sums(&mut self.rows, sums);
+            if *next != places.len() {
+                self.trail = None;
+            } else {
+                #[cfg(test)]
+                audit::stamp_hit();
+            }
+        }
+        budget.poll()
+    }
+
     pub(super) fn stamp(&mut self, i: usize, j: usize, g: f64, c: f64) {
+        if let Some(trail) = &mut self.trail {
+            match trail {
+                StampTrail::Record(sites) if sites.len() < MAX_ENTRIES => sites.push((i, j)),
+                StampTrail::Record(_) => self.trail = None,
+                StampTrail::Replay { places, sums, next } => {
+                    if let Some(&(row, col, slot)) = places.get(*next) {
+                        if (row, col) == (i, j) {
+                            if g != 0. || c != 0. {
+                                sums[slot].0 += g;
+                                sums[slot].1 += c;
+                            }
+                            *next += 1;
+                            return;
+                        }
+                    }
+                    // Commit the matching prefix before reverting to map stamps.
+                    Self::write_sums(&mut self.rows, sums);
+                    self.trail = None;
+                }
+            }
+        }
         if (g == 0. && c == 0.) || self.limits.exceeds(self.count, MAX_ENTRIES) {
             return;
         }
@@ -288,6 +403,7 @@ impl Stamps {
             hfet: self.hfet.clone(),
             xfer: self.xfer.clone(),
             transposed: !self.transposed,
+            trail: None,
         }
     }
     fn has_plain_ac_stamps(&self) -> bool {

@@ -60,7 +60,7 @@ pub(super) fn gradients(
     behave.slopes(at, x, stamp)
 }
 fn load(c: &Circuit, x: &[f64], jac: bool, sparse: bool, ac: bool) -> Result<Load, String> {
-    load_with_terminals(c, x, jac, sparse, ac, None, None)
+    load_with_terminals(c, x, jac, sparse.then(|| stamps(c)), ac, None, None)
 }
 
 /// Linear capacitors, in the order of their entries in the charge states.
@@ -93,7 +93,7 @@ pub(super) fn transient_response(
         c,
         x,
         keep_sparse,
-        keep_sparse,
+        keep_sparse.then(|| stamps(c)),
         false,
         Some(&mut charges),
         None,
@@ -105,17 +105,21 @@ pub(super) fn transient_response(
 pub(super) fn load_limited(
     c: &Circuit,
     x: &[f64],
-    sparse: bool,
+    sparse: Option<sparse::Stamps>,
     limits: &mut semi::limit::Limits,
 ) -> Result<Load, String> {
     load_with_terminals(c, x, true, sparse, false, None, Some(limits))
+}
+
+pub(super) fn stamps(c: &Circuit) -> sparse::Stamps {
+    sparse::Stamps::new(c.size(), sparse::Pivot::from_circuit(c), c.limits)
 }
 
 fn load_with_terminals(
     c: &Circuit,
     x: &[f64],
     jac: bool,
-    sparse: bool,
+    sparse: Option<sparse::Stamps>,
     ac: bool,
     mut terminals: Option<&mut Vec<f64>>,
     mut limits: Option<&mut semi::limit::Limits>,
@@ -126,8 +130,7 @@ fn load_with_terminals(
         f: vec![0.; size],
         q: vec![0.; size],
         currents: Vec::with_capacity(c.devices.len()),
-        sparse: sparse.then(|| sparse::Stamps::new(size, sparse::Pivot::from_circuit(c), c.limits)),
-        jac: if jac && !sparse {
+        jac: if jac && sparse.is_none() {
             Some(Linear {
                 g: matrix::alloc_square(size, 0., "dense Jacobian")?,
                 c: matrix::alloc_square(size, 0., "dense capacitance Jacobian")?,
@@ -140,6 +143,7 @@ fn load_with_terminals(
         } else {
             None
         },
+        sparse,
     };
     let tnom = c.options.get("tnom").copied().unwrap_or(27.);
     for (index, d) in c.devices.iter().enumerate() {
