@@ -1066,6 +1066,9 @@ fn integrate_with_listing(
                     if let Some(o) = &mut sparse_order {
                         o.clear();
                     }
+                    if let Some(f) = &mut follow {
+                        f.rewind(&w, &x);
+                    }
                     count!("newton_retry");
                     #[cfg(feature = "profile")]
                     crate::profile::step(t_new, delta, order, "newton_retry")?;

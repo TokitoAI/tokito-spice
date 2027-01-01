@@ -62,6 +62,27 @@ reuses the ordered matrix layout and checks each solution against the
 original equations. Unsupported sweeps and rejected solutions use the
 ordinary solver.
 
+For `.ac` with plain sparse stamps, if nonzero conductance or capacitance
+coefficients in a row differ by more than eight orders of magnitude within
+their own group, the solver rebuilds the stamps with compensation and carries
+the low-order terms through complex sparse elimination. This path works in
+both limit modes, honors explicit pivot options and factors each frequency
+separately. It can cost more than the ordinary sparse solve. Dense systems and
+sparse stamps requiring frequency-dependent fixups are outside this path.
+
+Separate diagnostics compared three saved node voltages at all 66 frequencies
+of two RC ladder circuits with an 80-digit complex tridiagonal solution. Across
+both ladders and their tested solver configurations, the maximum relative
+magnitude error was `7.09e-15` and the maximum absolute phase error was
+`8.25e-13` degrees.
+
+In the separate direct comparison with ngspice, the less extreme ladder met
+the existing tolerance with a maximum error ratio of 0.85. The extreme-scale
+ladder still exceeded that tolerance, with a maximum ratio of 2.43 in both
+tested configurations. For that ladder, ngspice's maximum relative magnitude
+error against the 80-digit solution was about 1.23%, and its maximum absolute
+phase error was about 0.335 degrees.
+
 Run the focused tests from the repository root. The tests use analytic
 solutions, general-solver comparisons and stored reference values.
 
@@ -84,6 +105,63 @@ device residuals. Roundoff in the direct resistive solve could introduce a
 small voltage drop across an unloaded resistor and make a zero derivative
 appear nonzero. The `resistive_op` regression checks that the output voltage
 of an unloaded RC network has exactly zero DC sensitivity to its resistor.
+
+### Standalone diodes in deep reverse bias
+
+The general DC solver and eligible unbounded DC continuation limit Newton
+corrections using the intrinsic diode junction voltage. This allows large
+steps deeper into reverse bias while limiting entry into and changes within
+forward bias. With `rs`, the intrinsic voltage is measured behind the linear
+series contact. Beyond the usual 1 MV device voltage check, the model accepts
+finite reverse-junction voltages for standalone diodes without breakdown or
+tunneling. Current-driven circuits with little reverse leakage can reach
+these voltages through `gmin` alone.
+
+Each active standalone diode receives one junction `gmin`, independent of
+`area` and positive `m`. Physical terms retain their scaling, including
+saturation current, series conductance and depletion capacitance. Explicit
+`m=0` uses negligible physical scaling and a negligible shunt to keep any
+internal node connected. A tiny positive `m` still receives the full `gmin`.
+In a separate eight-point reverse sweep of an `m=3` series diode, the maximum
+error against ngspice 47 across two saved voltages was 0.00187 of the existing
+DC comparison tolerance in each limit mode.
+
+In a separate check with a 100 µA reverse current source and the default
+`gmin`, the DC source-current sensitivity was about `-1e12 V/A` with either
+`rs=0` or `rs=13` ohms. DC sensitivity to the source, operating-point voltage,
+AC magnitude and transient voltage agreed with ngspice within `1e-5` relative
+in this check. With `rs=13`, the DC sensitivity to the diode's `rs` differed.
+Tokito reported about `-1e-4 V/ohm`, while ngspice reported zero for that
+partial in the reference run.
+
+For AC sensitivity to `rs`, the direct contact derivative uses the forward
+and adjoint currents through the intrinsic junction admittance. A finite
+difference accounts for the bias shift. In a separate reverse-bias check
+with a 1 µA AC drive and unit contact scaling, the expected derivative has
+magnitude `1e-6 V/ohm` and phase 180°. The probe reported `1e-6 V/ohm` at
+`rs=0` and `9.9998873e-7 V/ohm` at `rs=13`, both at 180°. The underlying
+AC solve remains ill-conditioned in the nonzero-resistance reverse-bias case.
+
+Run the diode and compensated AC regressions offline from the repository root.
+
+```sh
+cargo test --offline --test dc_speed --test multiplicity --test ac_speed
+cargo test --offline --lib prepared_diode_reuses_private_junction_across_bias_and_refreshes_on_edits
+```
+
+The diode tests cover reverse DC continuation and forward reentry, DC
+source-current sensitivity, AC and transient startup, and the effects of
+`area`, fractional `m` and explicit `m=0`. The AC regression checks magnitude
+and phase against the closed-form response of a series resistor chain with
+an end capacitor, with and without explicit pivot options.
+
+The `dc_speed` AC sensitivity regressions check magnitude and phase at
+`rs=0` and `rs=13` in both limit modes. They cover reverse current bias,
+area, multiplier and temperature scaling, AC source phase, and forward bias
+with depletion capacitance and diffusion charge. The recorded AC sensitivity
+test run passed 979 tests across 27 targets.
+
+### HiSIM2 cutoff AC diagnostics
 
 In eight investigated HiSIM2 PMOS cutoff AC cases, subtracting nearly equal
 surface potentials produces different rounded channel voltage drops. The
@@ -168,6 +246,28 @@ The strict waveform comparison failed on 57 of 60 common FD transient
 signals and 161 of 165 common PD transient signals. All 165 common PD DC
 signals passed. The PD DC and transient plots each had 19 reference-only
 diagnostic vectors.
+
+After a failed Newton solve, transient retry restores the last accepted
+solution if machine epsilon times the magnitude of any failed iterate value
+exceeds `reltol` times the magnitude of the corresponding accepted value plus
+`vntol` for a voltage or `abstol` for a current. Smaller iterates are retained.
+
+In separate ngspice 47 diagnostics, the 41-stage PD ring run to 0.6 ns
+matched all 25 accepted points with a worst sampled voltage difference of
+`2.4e-12 V`. The 51-stage PD ring run to 3 ns matched all 142 accepted points
+with a worst voltage difference of `5.3e-9 V`. The 10 ns run still differed
+in accepted point count (1,043 for ngspice and 1,056 for Tokito). In the
+31-stage PD ring run to 3 ns, ngspice rejected a step that Tokito accepted
+after 79 iterations. Roundoff grew within that solve, before retry could act.
+
+The offline regression uses the 41-stage ring to check accepted and rejected
+point counts, accepted times and four sampled voltages against stored
+ngspice 47 values. The recorded retry checks passed the full Rust test suite,
+Clippy with `-D warnings` and formatting.
+
+```sh
+cargo test --offline --test soi_iteration step_after_a_divergent_solve_keeps_the_accepted_bias
+```
 
 ### Larger-deck checks
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 - 2027-01-01
 
 - Solve eligible grounded resistive operating points directly and reuse
   factors across eligible linear transient steps. Both paths support bounded
@@ -9,11 +9,20 @@
   eligible unbounded DC source sweeps. Rebuild and refactor the numerical
   Jacobian for each Newton correction.
   Reuse the sparse matrix layout for eligible unbounded AC sweeps and verify
-  each frequency solution against the original equations.
+  each frequency solution against the original equations. Use compensated
+  stamping and elimination for strongly imbalanced plain sparse AC matrices.
 - Preserve the DC bias when `.disto` uses a resistor's `ac=` value. Improve
   the extraction of small harmonics and intermodulation products.
 - Use the general DC bias solve for `.sens` to avoid spurious derivatives
   from roundoff at zero resistor voltage drop.
+- Allow large reverse-bias DC corrections for standalone diodes without
+  breakdown or tunneling, including models with series resistance. This also
+  improves the bias used by sensitivity, AC and transient startup.
+- Apply one junction `gmin` per active standalone diode. Physical current,
+  series conductance and charge retain their multiplier scaling. An explicit
+  `m=0` disables the instance.
+- Calculate AC sensitivity to standalone-diode `rs` from the intrinsic
+  junction currents, including at `rs=0`, and account for the change in bias.
 - Check BJT startup convergence per transistor copy and exclude substrate
   current from the collector or base convergence test it enters.
 - Evaluate derivatives only for the active pins of eligible unheated,
@@ -26,6 +35,9 @@
 - Reuse verified stamp sequences and sparse solve order for eligible
   unbounded transient Newton solves, with ordinary stamping and
   factorization as fallbacks when replay cannot be used.
+- Retry a failed transient Newton solve from the last accepted state when
+  roundoff in the failed iterate exceeds the voltage or current convergence
+  tolerance at that state.
 - Resolve saved internal-node voltages once and preserve exact SOI model
   parameter names in coefficient lookup.
 - Record the completed stock bounded comparison against ngspice 47 at

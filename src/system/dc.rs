@@ -66,6 +66,7 @@ struct Junction {
     ends: (usize, usize),
     slots: [Option<usize>; 4],
     forward: Option<ForwardJunction>,
+    dc_junction: Option<(usize, usize)>,
 }
 
 // For a Shockley junction, one reverse-asymptote load gives its saturation
@@ -278,6 +279,7 @@ impl DcSweep {
                         ends: (ap, q),
                         slots: [None; 4],
                         forward,
+                        dc_junction: diode_dc_junction(d),
                     });
                 }
                 _ => return Ok(None),
@@ -474,6 +476,10 @@ impl DcSweep {
                 .all(|(i, (&v, &dv))| tol.update(i, n, v, dv));
             let mut factor: f64 = 1.;
             for d in &self.diodes {
+                if let Some(junction) = d.dc_junction {
+                    factor = factor.min(diode_dc_damping(junction, &x, &self.delta));
+                    continue;
+                }
                 for &node in &d.nodes[1..d.device.nodes.len()] {
                     let dv = (self.delta[d.nodes[0]] - self.delta[node]).abs();
                     if dv > 0.25 {
@@ -532,19 +538,15 @@ impl DcSweep {
                     (i, 0., g)
                 } else {
                     clear_local(&mut self.local);
-                    let Ok(r) = semi::stamp_private(
-                        &d.device,
-                        &v[..d.device.nodes.len()],
-                        c.temp,
-                        tnom,
-                        false,
-                        &mut self.local,
-                    ) else {
+                    let v = &v[..d.device.nodes.len()];
+                    let Ok(response) =
+                        semi::stamp_private(&d.device, v, c.temp, tnom, false, &mut self.local)
+                    else {
                         return Ok(false);
                     };
                     (
-                        -r.currents[1],
-                        -r.charges[1],
+                        -response.currents[1],
+                        -response.charges[1],
                         self.local.jac.as_ref().unwrap().g[2][2],
                     )
                 };

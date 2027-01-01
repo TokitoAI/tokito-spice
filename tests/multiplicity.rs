@@ -1,6 +1,6 @@
 //! Multipliers, repeated parameters and controlling devices against ngspice 47.
 use std::sync::atomic::AtomicBool;
-use tokito_spice::run;
+use tokito_spice::{run, run_with, Limits};
 
 /// Title, deck body, output and its last value.
 const DECKS: &[(&str, &str, &str, f64)] = &[
@@ -377,4 +377,114 @@ fn fet_multiplicity_matches_parallel_devices() {
         (10, ""),
         &CURRENTS,
     );
+}
+
+// The larger series resistance keeps the reverse reference well conditioned.
+const SERIES_DIODE: &str = "Rlead source diode 470\n\
+    Dtest diode 0 dmod m=3\n\
+    .model dmod d(is=1e-14 n=1.7 rs=5k)\n\
+    .options gmin=4e-11\n\
+    .temp 55";
+
+fn check_diode_dc(body: &str, probe: &str, expected: &[f64]) {
+    let deck = format!("Standalone diode DC\n{body}\n.end\n");
+    for limits in [Limits::Bounded, Limits::Unbounded] {
+        let (plots, _) = run_with(&deck, &AtomicBool::new(false), limits).unwrap();
+        let trace = plots[0].traces.iter().find(|t| t.name == probe).unwrap();
+        assert_eq!(trace.values.len(), expected.len());
+        for (point, (&got, &want)) in trace.values.iter().zip(expected).enumerate() {
+            assert!(
+                (got - want).abs() <= 1e-6 * want.abs() + 1e-12,
+                "{limits:?} {probe} point {point}: {got:e}, ngspice {want:e}"
+            );
+        }
+    }
+}
+
+#[test]
+fn diode_reverse_dc_uses_one_gmin_behind_series_resistance() {
+    let body = format!(
+        "Itest source 0 0\n{SERIES_DIODE}\n\
+         .options reltol=1e-8 abstol=1e-18 vntol=1e-9\n\
+         .save v(diode)\n.dc Itest 100p 30p -10p"
+    );
+    check_diode_dc(
+        &body,
+        "v(diode)",
+        &[
+            -2.492_433_780_403_57,
+            -2.242_433_786_858_508,
+            -1.992_433_819_013_187,
+            -1.742_433_875_775_091,
+            -1.492_433_984_018_464,
+            -1.242_434_220_547_426,
+            -0.992_434_769_804_135_6,
+            -0.742_436_357_432_320_5,
+        ],
+    );
+}
+
+#[test]
+fn diode_forward_dc_scales_current_by_area_and_m() {
+    check_diode_dc(
+        "Vtest diode 0 0\nDarea diode 0 dmod area=2 m=2.5\n\
+         .model dmod d(is=1e-12 rs=5)\n.options gmin=1u reltol=1e-8 abstol=1e-18 vntol=1e-9\n\
+         .save i(vtest)\n.dc Vtest 0 0.5 0.1",
+        "i(vtest)",
+        &[
+            0.,
+            -1.002_337_113_586_993e-7,
+            -2.114_009_793_607_874e-7,
+            -8.447_690_496_016_236e-7,
+            -2.639_409_212_612_52e-5,
+            -1.187_539_543_397_453e-3,
+        ],
+    );
+}
+
+#[test]
+fn diode_ac_uses_one_gmin_and_scales_depletion_capacitance() {
+    let body = "Itest 0 diode dc -1u ac 1u\nDtest diode 0 dmod area=2 m=2.5\n\
+                .model dmod d(is=1e-30 cjo=2p)\n.options gmin=1u\n\
+                .save v(diode)\n.ac lin 1 10k 10k";
+    let (re, im) = (0.835_148_327_772_986_3_f64, -0.371_046_625_629_409_2_f64);
+    let mag = last(body, "v(diode)").unwrap();
+    let phase = last(body, "phase(v(diode))").unwrap();
+    assert!((mag - re.hypot(im)).abs() < 1e-6, "AC magnitude {mag}");
+    assert!(
+        (phase - im.atan2(re).to_degrees()).abs() < 1e-6,
+        "AC phase {phase}"
+    );
+}
+
+#[test]
+fn diode_transient_starts_at_the_reverse_operating_point() {
+    let deck = format!(
+        "Diode startup\nItest source 0 100p\n{SERIES_DIODE}\n\
+         .save v(diode)\n.tran 1n 5n\n.end\n"
+    );
+    let (plots, _) = run(&deck, &AtomicBool::new(false)).unwrap();
+    let plot = &plots[0];
+    assert_eq!(plot.x[0], 0.);
+    let trace = plot.traces.iter().find(|t| t.name == "v(diode)").unwrap();
+    let initial = trace.values[0];
+    assert!(
+        (initial + 2.492_433_780_404_3).abs() < 1e-6,
+        "initial diode voltage {initial}"
+    );
+    assert!(trace.values.iter().all(|v| (v - initial).abs() < 1e-6));
+}
+
+#[test]
+fn diode_zero_m_keeps_the_junction_inactive() {
+    let body = |m| {
+        format!(
+            "Vtest in 0 1\nRload in out 1meg\nDtest out 0 dmod m={m}\n\
+         .model dmod d(is=1e-30)\n.options gmin=1u\n.op"
+        )
+    };
+    let inactive = last(&body("0"), "v(out)").unwrap();
+    assert!((inactive - 1.).abs() < 1e-12, "m=0 voltage {inactive}");
+    let tiny = last(&body("1e-200"), "v(out)").unwrap();
+    assert!((tiny - 0.5).abs() < 1e-12, "m=1e-200 voltage {tiny}");
 }

@@ -202,3 +202,32 @@ fn cancellation_at_first_frequency_stops_an_eligible_sweep() {
     .unwrap_err();
     assert!(matches!(err, Stop::Cancelled), "{err}");
 }
+
+#[test]
+fn small_series_conductance_survives_ac_stamping_and_elimination() {
+    for pivot in ["", ".options pivrel=1e-3\n"] {
+        let mut deck = String::from("Wide conductance range\nV1 n0 0 AC 1\n");
+        // With only an end capacitor, all sections carry the same current.
+        // At n1, a 1e-14 S contribution shares a diagonal with 1 S.
+        deck.push_str("R1 n0 n1 1e14\n");
+        for i in 2..=100 {
+            deck.push_str(&format!("R{i} n{} n{i} 1\n", i - 1));
+        }
+        deck.push_str("C1 n100 0 1e-15\n.save v(n100)\n");
+        deck.push_str(pivot);
+        deck.push_str(".ac lin 5 0.1 10\n.end\n");
+        let plot = simulate(&deck).remove(0);
+        let magnitude = trace(&plot, "v(n100)");
+        let phase = trace(&plot, "phase(v(n100))");
+        for (i, &f) in plot.x.iter().enumerate() {
+            let omega_rc = std::f64::consts::TAU * f * (1e14 + 99.) * 1e-15;
+            let expected_magnitude = 1. / 1_f64.hypot(omega_rc);
+            let expected_phase = -omega_rc.atan().to_degrees();
+            assert!(
+                (magnitude[i] - expected_magnitude).abs() < 1e-11,
+                "{pivot} {f} Hz"
+            );
+            assert!((phase[i] - expected_phase).abs() < 1e-9, "{pivot} {f} Hz");
+        }
+    }
+}

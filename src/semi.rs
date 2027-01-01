@@ -983,6 +983,7 @@ struct Dio {
     tt: f64,
     /// Series conductance (area and multiplier included); 0 means no `rs`.
     gspr: f64,
+    rs_scale: f64,
     kf: f64,
     af: f64,
     m: f64,
@@ -1018,9 +1019,10 @@ fn build_diode(d: &Device, temp_c: f64, tnom_c: f64, label: &str) -> Result<Core
     need(area > 0.0 && area.is_finite(), || {
         format!("{what}: area must be positive")
     })?;
-    need(m > 0.0 && m.is_finite(), || {
-        format!("{what}: multiplier m must be positive")
+    need(m >= 0.0 && m.is_finite(), || {
+        format!("{what}: multiplier m must be nonnegative and finite")
     })?;
+    let m = if m == 0. { crate::DISABLED_DEVICE_M } else { m };
     need(pj >= 0.0, || {
         format!("{what}: perimeter must not be negative")
     })?;
@@ -1206,8 +1208,8 @@ fn build_diode(d: &Device, temp_c: f64, tnom_c: f64, label: &str) -> Result<Core
 
     let rs = mp.or("rs", 0.0);
     need(rs >= 0.0, || format!("{what}: rs must not be negative"))?;
+    let factor = 1.0 + mp.or("trs", 0.0) * dt + mp.or("trs2", 0.0) * dt * dt;
     let gspr = if rs != 0.0 {
-        let factor = 1.0 + mp.or("trs", 0.0) * dt + mp.or("trs2", 0.0) * dt * dt;
         need(factor > 0.0, || {
             format!("{what}: temperature adjusted rs is not positive")
         })?;
@@ -1261,6 +1263,7 @@ fn build_diode(d: &Device, temp_c: f64, tnom_c: f64, label: &str) -> Result<Core
         f3sw,
         tt: ttt,
         gspr,
+        rs_scale: factor / area_m,
         kf,
         af,
         m,
@@ -1364,23 +1367,8 @@ impl Dio {
         (cdb, cdsw)
     }
 
-    fn eval(&self, v: &[D], lam: f64, noise: bool) -> Out {
-        let internal = self.gspr > 0.0;
-        let n = if internal { 3 } else { 2 };
-        let ap = if internal { 2 } else { 0 };
-        let vd = v[ap] - v[1];
-        let (cdb, cdsw) = self.dc(vd);
-        let cd = cdb + cdsw;
-        let mut i = vec![D::c(0.0); n];
-        let mut q = vec![D::c(0.0); n];
-        i[ap] = i[ap] + cd;
-        i[1] = i[1] - cd;
-        if internal {
-            let ir = (v[0] - v[ap]) * (self.gspr / lam);
-            i[0] = i[0] + ir;
-            i[ap] = i[ap] - ir;
-        }
-        let qd = self.tt * cd
+    fn charge(&self, vd: D, cd: D) -> D {
+        self.tt * cd
             + depletion_charge(
                 vd,
                 self.jcap,
@@ -1400,7 +1388,26 @@ impl Dio {
                 self.f1sw,
                 self.f2sw,
                 self.f3sw,
-            );
+            )
+    }
+
+    fn eval(&self, v: &[D], lam: f64, noise: bool) -> Out {
+        let internal = self.gspr > 0.0;
+        let n = if internal { 3 } else { 2 };
+        let ap = if internal { 2 } else { 0 };
+        let vd = v[ap] - v[1];
+        let (cdb, cdsw) = self.dc(vd);
+        let cd = cdb + cdsw;
+        let mut i = vec![D::c(0.0); n];
+        let mut q = vec![D::c(0.0); n];
+        i[ap] = i[ap] + cd;
+        i[1] = i[1] - cd;
+        if internal {
+            let ir = (v[0] - v[ap]) * (self.gspr / lam);
+            i[0] = i[0] + ir;
+            i[ap] = i[ap] - ir;
+        }
+        let qd = self.charge(vd, cd);
         q[ap] = q[ap] + qd;
         q[1] = q[1] - qd;
         let track = vec![qd.v];
@@ -1439,6 +1446,48 @@ impl Dio {
             x[2] = vext[1] + vd;
         }
     }
+}
+
+/// Intrinsic junction data for a model-card RS derivative. The same
+/// branch carries the contact current, including gmin and AC charge.
+pub(super) struct DiodeContact {
+    pub anode: usize,
+    pub cathode: usize,
+    pub scale: f64,
+    pub current: f64,
+    pub conductance: f64,
+    pub capacitance: f64,
+}
+
+pub(super) fn diode_contact(
+    d: &Device,
+    x: &[f64],
+    temp: f64,
+    tnom: f64,
+) -> Result<DiodeContact, String> {
+    let mut scratch = Scratch::default();
+    let core = resolved(d, temp, tnom, &mut scratch)?;
+    let Kind::Dio(dio) = &core.kind else {
+        return Err(format!("{}: expected a diode", d.name));
+    };
+    need(dio.rs_scale > 0., || {
+        format!("{}: temperature adjusted rs is not positive", core.label)
+    })?;
+    let anode = d.nodes[if core.ni > 0 { 2 } else { 0 }];
+    let cathode = d.nodes[1];
+    let vd = D::var(x[anode] - x[cathode], 0);
+    let (bottom, sidewall) = dio.dc(vd);
+    let current = bottom + sidewall;
+    let charge = dio.charge(vd, current);
+    let current = current + vd * core.gmin;
+    Ok(DiodeContact {
+        anode,
+        cathode,
+        scale: dio.rs_scale,
+        current: current.v,
+        conductance: current.g[0],
+        capacitance: charge.g[0],
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -3464,6 +3513,11 @@ fn residual(core: &Core, out: &Out) -> f64 {
 /// `x` holds the external voltages in its first `nt` entries.
 fn newton(core: &Core, history: Option<&Meyer>, lam: f64, x: &mut [f64]) -> bool {
     let (nt, ni) = (core.nt, core.ni);
+    let guarded = x[..nt].iter().any(|v| v.abs() > MAX_ABS_V);
+    let valid = |x: &[f64]| !guarded || valid_voltages(core, x);
+    if !valid(x) {
+        return false;
+    }
     let mut out = core.eval(&vars(x), lam, false, history);
     let mut norm = residual(core, &out);
     for _ in 0..120 {
@@ -3491,7 +3545,7 @@ fn newton(core: &Core, history: Option<&Meyer>, lam: f64, x: &mut [f64]) -> bool
             for k in 0..ni {
                 x[nt + k] += dx[k];
             }
-            return true;
+            return valid(x);
         }
         let mut t = 1.0;
         loop {
@@ -3499,13 +3553,15 @@ fn newton(core: &Core, history: Option<&Meyer>, lam: f64, x: &mut [f64]) -> bool
             for k in 0..ni {
                 xn[nt + k] += t * dx[k];
             }
-            let on = core.eval(&vars(&xn), lam, false, history);
-            let nn = residual(core, &on);
-            if nn.is_finite() && (nn <= norm * (1.0 - 1e-4 * t) || nn < 1e-300) {
-                x.copy_from_slice(&xn);
-                out = on;
-                norm = nn;
-                break;
+            if valid(&xn) {
+                let on = core.eval(&vars(&xn), lam, false, history);
+                let nn = residual(core, &on);
+                if nn.is_finite() && (nn <= norm * (1.0 - 1e-4 * t) || nn < 1e-300) {
+                    x.copy_from_slice(&xn);
+                    out = on;
+                    norm = nn;
+                    break;
+                }
             }
             t *= 0.5;
             if t < 1e-9 {
@@ -3778,15 +3834,7 @@ fn run(
             v.len()
         )
     })?;
-    need(
-        v.iter().all(|x| x.is_finite() && x.abs() <= MAX_ABS_V),
-        || {
-            format!(
-                "{}: terminal voltage is not finite or exceeds {MAX_ABS_V} V",
-                core.label
-            )
-        },
-    )?;
+    check_voltages(core, v, nt)?;
     let n = core.n();
     let x = solve_internal(core, d.meyer_state.as_deref(), v)?;
     let mut out = core.eval_mode(
@@ -4059,15 +4107,32 @@ fn check_voltages(core: &Core, v: &[f64], expect: usize) -> Result<(), String> {
             v.len()
         )
     })?;
-    need(
-        v.iter().all(|x| x.is_finite() && x.abs() <= MAX_ABS_V),
-        || {
-            format!(
-                "{}: node voltage is not finite or exceeds {MAX_ABS_V} V",
-                core.label
-            )
-        },
-    )
+    need(valid_voltages(core, v), || {
+        format!(
+            "{}: node voltage is not finite or exceeds {MAX_ABS_V} V",
+            core.label
+        )
+    })
+}
+
+// With only reverse leakage and gmin, a current-driven diode can
+// settle far beyond the usual voltage range. The series contact is linear.
+fn valid_voltages(core: &Core, v: &[f64]) -> bool {
+    if v.iter().all(|x| x.abs() <= MAX_ABS_V) {
+        return true;
+    }
+    let Kind::Dio(diode) = &core.kind else {
+        return false;
+    };
+    if diode.bv.is_some() || diode.tun || diode.tunsw || !v.iter().all(|x| x.is_finite()) {
+        return false;
+    }
+    let junction = match v {
+        [anode, cathode] => anode - cathode,
+        [anode, cathode, intrinsic] if (anode - intrinsic).is_finite() => intrinsic - cathode,
+        _ => return false,
+    };
+    junction.is_finite() && junction <= 0.
 }
 
 /// Un-reduced device response on all local nodes (terminals then internal nodes),

@@ -7,7 +7,9 @@ use super::{
 #[cfg(test)]
 mod audit;
 mod plan;
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::{Add, AddAssign, Div, Mul, Neg, Sub, SubAssign};
 pub(super) const MAX_SIZE: usize = 4096;
 pub(super) const CROSSOVER: usize = 96;
 pub(super) const MAX_ENTRIES: usize = 500_000;
@@ -145,6 +147,26 @@ pub(super) struct Stamps {
     pub(super) hfet: Vec<super::semi::hfet::Dispersion>,
     transposed: bool,
     trail: Option<StampTrail>,
+    stamp_tails: Option<Vec<Row<(f64, f64)>>>,
+}
+
+// The device loader constructs its own Stamps. Enable compensated stamping
+// only during the synchronous reload, leaving the usual load unchanged.
+thread_local! {
+    static AC_STAMP_TAILS: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(super) fn with_ac_stamp_tails<T>(load: impl FnOnce() -> T) -> T {
+    struct Reset<'a>(&'a Cell<bool>, bool);
+    impl Drop for Reset<'_> {
+        fn drop(&mut self) {
+            self.0.set(self.1);
+        }
+    }
+    AC_STAMP_TAILS.with(|flag| {
+        let _reset = Reset(flag, flag.replace(true));
+        load()
+    })
 }
 
 // Record calls in load order, including zeros and repeated contributions.
@@ -173,6 +195,7 @@ impl Stamps {
             xfer: vec![],
             transposed: false,
             trail: None,
+            stamp_tails: AC_STAMP_TAILS.get().then(|| vec![Row::new(); n]),
         }
     }
     /// Starts another load of the same equations. Bounded runs retain the
@@ -285,8 +308,16 @@ impl Stamps {
             self.count += 1;
             (0., 0.)
         });
-        pair.0 += g;
-        pair.1 += c;
+        if let Some(tails) = &mut self.stamp_tails {
+            let tail = tails[i].entry(j).or_default();
+            let g = Wide::new(pair.0, tail.0) + Wide::from(g);
+            let c = Wide::new(pair.1, tail.1) + Wide::from(c);
+            *pair = (g.hi, c.hi);
+            *tail = (g.lo, c.lo);
+        } else {
+            pair.0 += g;
+            pair.1 += c;
+        }
     }
     pub(super) fn into_pencil(
         self,
@@ -404,6 +435,7 @@ impl Stamps {
             xfer: self.xfer.clone(),
             transposed: !self.transposed,
             trail: None,
+            stamp_tails: None,
         }
     }
     fn has_plain_ac_stamps(&self) -> bool {
@@ -415,9 +447,75 @@ impl Stamps {
             && self.coupled.is_empty()
     }
 
+    pub(super) fn ac_needs_wide_stamps(&self, budget: &mut Budget<'_>) -> Result<bool, String> {
+        if !self.has_plain_ac_stamps() {
+            return Ok(false);
+        }
+        // Compare like coefficients within each row. Row scaling cannot
+        // restore digits lost when much larger stamps dominate one equation.
+        // At this spread a subtraction can already cost about eight digits.
+        for row in &self.rows {
+            budget.poll()?;
+            let mut min = [f64::INFINITY; 2];
+            let mut max = [0_f64; 2];
+            for &(g, c) in row.values() {
+                for (k, v) in [g.abs(), c.abs()].into_iter().enumerate() {
+                    if v != 0. {
+                        min[k] = min[k].min(v);
+                        max[k] = max[k].max(v);
+                    }
+                }
+            }
+            if (0..2).any(|k| max[k] * 1e-8 > min[k]) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn ac_wide(
+        &self,
+        omega: f64,
+        tails: &[Row<(f64, f64)>],
+        rhs: Vec<Z>,
+        budget: &mut Budget<'_>,
+    ) -> Result<Vec<Z>, String> {
+        if self.limits.exceeds(self.count, MAX_ENTRIES) {
+            return Err(budget.resource(self.count, "Sparse stamp limit exceeded"));
+        }
+        let mut rows = Vec::with_capacity(self.rows.len());
+        for (row, tail) in self.rows.iter().zip(tails) {
+            budget.poll()?;
+            rows.push(
+                row.iter()
+                    .filter_map(|(&j, &(g, c))| {
+                        let (dg, dc) = tail.get(&j).copied().unwrap_or_default();
+                        let value = WideComplex {
+                            re: Wide::new(g, dg),
+                            im: Wide::new(c, dc) * Wide::from(omega),
+                        };
+                        (value != WideComplex::zero()).then_some((j, value))
+                    })
+                    .collect(),
+            );
+        }
+        let rhs = rhs
+            .into_iter()
+            .map(|z| WideComplex {
+                re: z.re.into(),
+                im: z.im.into(),
+            })
+            .collect();
+        solve(rows, rhs, budget, self.pivot)
+            .map(|x| x.into_iter().map(|v| Z::new(v.re.hi, v.im.hi)).collect())
+    }
+
     pub(super) fn reusable_ac_rows(&self) -> Option<&[Row<(f64, f64)>]> {
-        (!self.limits.bounded() && self.pivot.is_none() && self.has_plain_ac_stamps())
-            .then_some(&self.rows)
+        (!self.limits.bounded()
+            && self.pivot.is_none()
+            && self.stamp_tails.is_none()
+            && self.has_plain_ac_stamps())
+        .then_some(&self.rows)
     }
 
     pub(super) fn ac(
@@ -437,6 +535,9 @@ impl Stamps {
         mut order: Option<&mut Order<Z>>,
     ) -> Result<Vec<Z>, String> {
         let omega = std::f64::consts::TAU * frequency;
+        if let Some(tails) = &self.stamp_tails {
+            return self.ac_wide(omega, tails, rhs, budget);
+        }
         let combine = |g, c| Z::new(g, c * omega);
         if self.has_plain_ac_stamps() {
             if let Some(x) = self.replay(combine, &rhs, budget, order.as_deref_mut())? {
@@ -465,6 +566,217 @@ impl Stamps {
             return solve(rows, rhs, budget, self.pivot);
         }
         Fill::new(budget.limits).finish(rows, rhs, budget, self.pivot, order)
+    }
+}
+
+// Two-component arithmetic for the guarded sparse AC path. Retain the
+// error-free sum/product of the leading terms and renormalize the result.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Wide {
+    hi: f64,
+    lo: f64,
+}
+
+impl Wide {
+    fn new(hi: f64, lo: f64) -> Self {
+        Self { hi, lo }
+    }
+
+    fn sum(a: f64, b: f64) -> Self {
+        let hi = a + b;
+        let bv = hi - a;
+        Self::new(hi, (a - (hi - bv)) + (b - bv))
+    }
+}
+
+impl From<f64> for Wide {
+    fn from(value: f64) -> Self {
+        Self::new(value, 0.)
+    }
+}
+
+impl Add for Wide {
+    type Output = Self;
+
+    fn add(self, rhs: Self) -> Self {
+        let sum = Self::sum(self.hi, rhs.hi);
+        Self::sum(sum.hi, sum.lo + (self.lo + rhs.lo))
+    }
+}
+
+impl Neg for Wide {
+    type Output = Self;
+
+    fn neg(self) -> Self {
+        Self::new(-self.hi, -self.lo)
+    }
+}
+
+impl Sub for Wide {
+    type Output = Self;
+
+    fn sub(self, rhs: Self) -> Self {
+        self + (-rhs)
+    }
+}
+
+impl Mul for Wide {
+    type Output = Self;
+
+    fn mul(self, rhs: Self) -> Self {
+        let product = self.hi * rhs.hi;
+        let error = self.hi.mul_add(rhs.hi, -product);
+        Self::sum(product, error + (self.hi * rhs.lo + self.lo * rhs.hi))
+    }
+}
+
+impl Div for Wide {
+    type Output = Self;
+
+    fn div(self, rhs: Self) -> Self {
+        let q = self.hi / rhs.hi;
+        let remainder = self - rhs * Self::from(q);
+        Self::sum(q, remainder.hi / rhs.hi)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct WideComplex {
+    re: Wide,
+    im: Wide,
+}
+
+impl Add for WideComplex {
+    type Output = Self;
+
+    fn add(self, rhs: Self) -> Self {
+        Self {
+            re: self.re + rhs.re,
+            im: self.im + rhs.im,
+        }
+    }
+}
+
+impl Neg for WideComplex {
+    type Output = Self;
+
+    fn neg(self) -> Self {
+        Self {
+            re: -self.re,
+            im: -self.im,
+        }
+    }
+}
+
+impl Sub for WideComplex {
+    type Output = Self;
+
+    fn sub(self, rhs: Self) -> Self {
+        self + (-rhs)
+    }
+}
+
+impl Mul for WideComplex {
+    type Output = Self;
+
+    fn mul(self, rhs: Self) -> Self {
+        Self {
+            re: self.re * rhs.re - self.im * rhs.im,
+            im: self.re * rhs.im + self.im * rhs.re,
+        }
+    }
+}
+
+impl Div for WideComplex {
+    type Output = Self;
+
+    fn div(self, rhs: Self) -> Self {
+        // Smith division keeps the denominator at the pivot's scale.
+        let (a, b) = (self.re, self.im);
+        let (c, d) = (rhs.re, rhs.im);
+        if d.hi == 0. {
+            return Self {
+                re: a / c,
+                im: b / c,
+            };
+        }
+        if c.hi.abs() >= d.hi.abs() {
+            let ratio = d / c;
+            let denom = c + d * ratio;
+            Self {
+                re: (a + b * ratio) / denom,
+                im: (b - a * ratio) / denom,
+            }
+        } else {
+            let ratio = c / d;
+            let denom = d + c * ratio;
+            Self {
+                re: (a * ratio + b) / denom,
+                im: (b * ratio - a) / denom,
+            }
+        }
+    }
+}
+
+impl AddAssign for WideComplex {
+    fn add_assign(&mut self, rhs: Self) {
+        *self = *self + rhs;
+    }
+}
+
+impl SubAssign for WideComplex {
+    fn sub_assign(&mut self, rhs: Self) {
+        *self = *self - rhs;
+    }
+}
+
+impl Scalar for WideComplex {
+    fn zero() -> Self {
+        Self::default()
+    }
+
+    fn abs1(self) -> f64 {
+        self.re.hi.abs() + self.im.hi.abs()
+    }
+
+    fn modulus(self) -> f64 {
+        self.re.hi.hypot(self.im.hi)
+    }
+
+    fn conj(self) -> Self {
+        Self {
+            im: -self.im,
+            ..self
+        }
+    }
+
+    fn is_finite(self) -> bool {
+        [self.re.hi, self.re.lo, self.im.hi, self.im.lo]
+            .into_iter()
+            .all(f64::is_finite)
+    }
+
+    fn scale(self, k: f64) -> Self {
+        self * Self::from_real(k)
+    }
+
+    fn unit(self) -> Self {
+        if self == Self::zero() {
+            Self::from_real(1.)
+        } else {
+            self / Self::from_real(self.modulus())
+        }
+    }
+
+    fn real_part(self) -> f64 {
+        self.re.hi
+    }
+
+    fn from_real(value: f64) -> Self {
+        Self {
+            re: value.into(),
+            im: Wide::default(),
+        }
     }
 }
 

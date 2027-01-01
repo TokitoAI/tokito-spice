@@ -629,6 +629,37 @@ fn limit_film(d: &Device, x: &[f64], delta: &mut [f64]) -> Option<(f64, bool)> {
     Some((if largest > 3. { 3. / largest } else { 1. }, limited))
 }
 
+// Breakdown and tunneling can grow exponentially in reverse bias.
+fn diode_dc_junction(d: &Device) -> Option<(usize, usize)> {
+    if d.model.params.keys().any(|key| {
+        matches!(
+            key.as_str(),
+            "bv" | "vb" | "vrb" | "var" | "jtun" | "jtunsw"
+        )
+    }) {
+        return None;
+    }
+    match (d.nodes.as_slice(), d.internal) {
+        ([p, q], 0) | ([_, q, p], 1) => Some((*p, *q)),
+        _ => None,
+    }
+}
+
+// A reverse-biased diode without breakdown or tunneling can need a large
+// voltage change to carry current through gmin. Limit entry into forward
+// bias and changes within it. The optional series contact is linear.
+fn diode_dc_damping((p, q): (usize, usize), x: &[f64], delta: &[f64]) -> f64 {
+    let v = x[p] - x[q];
+    let dv = delta[p] - delta[q];
+    if dv > 0. {
+        ((0.25 - v.min(0.)) / dv).min(1.)
+    } else if v > 0. && dv < -0.25 {
+        -0.25 / dv
+    } else {
+        1.
+    }
+}
+
 // A temporary conductance to ground can regularize a poorly conditioned
 // initial guess. Apply it only to node equations, never branch constraints.
 pub(super) fn iterate(
@@ -872,6 +903,12 @@ fn iterate_with_load(
                     if let Some((limit, clipped)) = limit_film(d, &x, &mut delta) {
                         factor = factor.min(limit);
                         residual_ok &= !clipped && limit == 1.;
+                        continue;
+                    }
+                }
+                if alpha == 0. && d.name.starts_with('d') {
+                    if let Some(junction) = diode_dc_junction(d) {
+                        factor = factor.min(diode_dc_damping(junction, &x, &delta));
                         continue;
                     }
                 }

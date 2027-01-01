@@ -88,6 +88,9 @@ use system::*;
 pub use variation::{monte_carlo, monte_carlo_with};
 mod params;
 use params::Params;
+
+const DISABLED_DEVICE_M: f64 = 1e-200;
+
 #[derive(Debug, Clone, Default)]
 struct Model {
     kind: String,
@@ -101,7 +104,7 @@ struct Device {
     meyer_state: Option<Box<semi::Meyer>>,
     prepared: Option<semi::Binding>,
     soi_temperature: Option<f64>, // accepted BSIM3SOI temperature for the next film potential
-    gmin: f64, // per-instance parallel junction conductance, including multiplicity
+    gmin: f64,                    // effective per-instance parallel junction conductance
     switch: switch::State,
     internal: usize,        // trailing private semiconductor terminals in nodes
     name: String,           // first ascii character defines type, e.g. "r1", "e.x1.amp"
@@ -332,8 +335,15 @@ impl Circuit {
             {
                 d.params.insert("$noise".into(), 1.);
             }
-            d.gmin = self.options.get("gmin").copied().unwrap_or(1e-12)
-                * d.params.get("m").copied().unwrap_or(1.);
+            let m = d.params.get("m").copied().unwrap_or(1.);
+            // A standalone diode adds one numerical shunt after scaling its
+            // physical current. Keep the negligible shunt for a disabled diode.
+            let gmin_scale = match (d.model.kind.as_str(), m) {
+                ("d", 0.) => DISABLED_DEVICE_M,
+                ("d", _) => 1.,
+                _ => m,
+            };
+            d.gmin = self.options.get("gmin").copied().unwrap_or(1e-12) * gmin_scale;
             if let Some(mesh) = &d.cider {
                 d.internal = mesh.unknowns();
                 if self

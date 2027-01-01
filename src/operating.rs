@@ -231,7 +231,8 @@ fn solution(
 
 /// The iteration of ngspice for the points of a transient.
 pub(super) struct Follow {
-    /// The last iterate, also of a step that was rejected.
+    /// The last iterate, also of a step that was rejected, unless
+    /// [`Self::rewind`] dropped it.
     x: Vec<f64>,
     limits: Limits,
     stamps: Option<sparse::Stamps>,
@@ -285,6 +286,21 @@ impl Follow {
             held.remember(d, x);
         }
         self.limits.inputs.iter_mut().for_each(Input::accept);
+    }
+
+    /// Returns to the accepted point `accepted` if a failed solve left an iterate
+    /// whose rounding alone exceeds the tolerance of the convergence test.
+    /// Tangents are extrapolated to the iterate, so there the biases that the
+    /// devices predict for the retry cancel. ngspice keeps any iterate, which
+    /// the devices that do not predict every voltage read.
+    pub(super) fn rewind(&mut self, c: &Circuit, accepted: &[f64]) {
+        let rules = Rules::of(c);
+        let drowned = |((x, a), least): ((&f64, &f64), &f64)| {
+            f64::EPSILON * x.abs() > rules.rel * a.abs() + least
+        };
+        if self.x.iter().zip(accepted).zip(&rules.least).any(drowned) {
+            self.x.copy_from_slice(accepted);
+        }
     }
 
     /// Solves `F + rate Q + history = 0` from the guess that `phase` gives.
