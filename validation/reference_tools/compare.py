@@ -58,6 +58,17 @@ def _sig_type_current(name, rtype):
     return rtype == "current" or name.startswith("i(")
 
 
+def _tran_body_probe_key(key, ref_sigs, probe_sigs):
+    """Find Tokito's name for a real transient MOS body voltage saved by ngspice."""
+    m = re.fullmatch(r"v\((@m[^()\[\]]*\[vbs\])\)", key)
+    if not m:
+        return None
+    target = m.group(1)
+    if target in ref_sigs or target not in probe_sigs:
+        return None
+    return target
+
+
 # ----------------------------------------------------------------------------- plot normalisation
 def ref_plots(path):
     out = []
@@ -457,8 +468,14 @@ def compare_files(raw_path, probe_path):
         if not entry["grid_ok"]:
             continue
         cplx = rp["complex"]
+        used_aliases = set()
         for key, rvals in ref_sigs.items():
-            if key in d:
+            pkey = key if key in d else None
+            if pkey is None and kind == "tran" and not cplx:
+                pkey = _tran_body_probe_key(key, ref_sigs, d)
+                if pkey is not None:
+                    used_aliases.add(pkey)
+            if pkey is not None:
                 cur = _sig_type_current(key, rp["types"].get(key))
                 entry["n_common"] += 1
                 if cplx:
@@ -472,7 +489,7 @@ def compare_files(raw_path, probe_path):
                     else:
                         entry["signals"].append(dict(name=pk, status="MISSING_PROBE", ratio=None, note="no phase vector"))
                 elif kind == "tran":
-                    entry["signals"].append(compare_tran(key, cur, ref_axis, rvals, pp["axis"], d[key]))
+                    entry["signals"].append(compare_tran(key, cur, ref_axis, rvals, pp["axis"], d[pkey]))
                 else:
                     sg = compare_scalar_or_vector(kind, key, cur, rvals, d[key])
                     if kind == "noise_total" and key in arb and sg["status"] != "PASS":
@@ -502,6 +519,6 @@ def compare_files(raw_path, probe_path):
         for key in d:
             if key == "x" or key.startswith(("phase(", "sweep(")):
                 continue
-            if key not in ref_sigs:
+            if key not in ref_sigs and key not in used_aliases:
                 entry["probe_only"].append(key)
     return out
