@@ -2,6 +2,8 @@
 
 ## 0.1.1 - 2027-01-01
 
+- Return a parse error for malformed nested current probes in expressions
+  that previously caused a panic.
 - Solve eligible grounded resistive operating points directly and reuse
   factors across eligible linear transient steps. Both paths support bounded
   and unbounded runs and fall back to the general solver when their checks fail.

@@ -58,6 +58,30 @@ b2 7 0 v=i(e1)*1k
 }
 
 #[test]
+fn malformed_nested_current_probes_return_an_error() {
+    for (device, outer, expression) in [
+        ("r1", "i(r1", "i(i(r1))"),
+        ("rload", "i(i(rload", "i(i(i(rload)))"),
+    ] {
+        let deck = format!(
+            "nested current probes\nv1 a 0 2\n{device} a 0 1k\n{outer} a 0 0\nb1 b 0 v={expression}\n.op\n.end\n"
+        );
+        assert!(run(&deck, &AtomicBool::new(false)).is_err(), "{expression}");
+    }
+}
+
+#[test]
+fn sibling_current_probes_in_grouped_expressions() {
+    let (plots, _) = sim(
+        "sibling current probes\nv1 a 0 2\nr1 a 0 1k\nr2 a 0 2k\nb1 b 0 v=1k*(i( r1 )+2*i(r2))\n.op\n.end\n",
+    );
+    values(
+        &plots[0],
+        &[("v(b)", 4.), ("i(v_r1)", 0.002), ("i(v_r2)", 0.001)],
+    );
+}
+
+#[test]
 fn unknown_model_parameters_are_named_and_ignored() {
     let (plots, log) = sim("model cards
 v1 1 0 5

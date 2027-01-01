@@ -67,8 +67,17 @@ fn places(text: &str) -> Vec<std::ops::Range<usize>> {
         let before = text.as_bytes()[..i].last().copied().unwrap_or(b'i');
         let starts = b" +-*/()<>?:|&^!%\\{='".contains(&before)
             && !(before == b'%' && text.starts_with('a'));
+        if !starts {
+            continue;
+        }
         let start = i + 2;
-        if let Some(end) = text[start..].find(')').filter(|_| starts) {
+        let argument = &text[start..];
+        // An opening parenthesis makes this argument invalid. Skipping it
+        // keeps the name ranges disjoint while still scanning inner probes.
+        if let Some(end) = argument
+            .find(['(', ')'])
+            .filter(|&end| argument.as_bytes()[end] == b')')
+        {
             found.push(start..start + end);
         }
     }
