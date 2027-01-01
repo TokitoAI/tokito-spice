@@ -123,6 +123,19 @@ const PD_VARIED_BODY: &[Sample<2>] = &[
 ];
 
 #[rustfmt::skip]
+const PD_RING: &[Sample] = &[
+    (1.921600000000e-10, [2.915126988534e-02, 3.057697912184e-02, 3.538469902983e-02, 1.295795180853e-01]),
+    (2.904640000000e-10, [2.553288679508e-01, 1.210539515168e-01, 1.028958193916e-01, 1.701456008936e-01]),
+    (3.029640000000e-10, [3.276323319541e-01, 1.411365317275e-01, 1.167253238939e-01, 1.763967888998e-01]),
+    (3.279640000000e-10, [4.898868427754e-01, 1.839841295181e-01, 1.473100471453e-01, 1.911176489346e-01]),
+    (3.779640000000e-10, [7.065290084794e-01, 2.794694654121e-01, 2.207566991090e-01, 2.319162917442e-01]),
+    (4.437512916179e-10, [8.628911748382e-01, 4.440223654742e-01, 3.275332567363e-01, 2.958644062813e-01]),
+    (5.075970974233e-10, [9.972726396565e-01, 8.811322385803e-01, 1.922761282115e-01, 2.105461474779e-01]),
+    (5.537985487116e-10, [1.093676196142e+00, 1.105934506513e+00, 4.780041145328e-02, 2.524208173561e-01]),
+    (6.000000000000e-10, [1.187727569254e+00, 1.180720402790e+00, 1.061825503368e-02, 3.461269881490e-01]),
+];
+
+#[rustfmt::skip]
 const FD_OFF: &[Sample<2>] = &[
     (2.000000000000e-14, [-3.186136926978e-07, 1.773067803690e-11]),
     (5.020000000000e-11, [-1.027092489850e-01, -4.136955197296e-04]),
@@ -301,6 +314,44 @@ fn partially_depleted_waveforms() {
 #[test]
 fn partially_depleted_waveforms_with_changed_geometry_bias_and_timing() {
     compare(true, true, PD_VARIED, 640);
+}
+
+/// A supply ramp drives the ring into a step whose iterates exceed 1e40 V
+/// before the iteration gives up.
+#[test]
+fn step_after_a_divergent_solve_keeps_the_accepted_bias() {
+    let stages = 41;
+    let mut deck = format!(
+        "SOI ring\nvdd vdd 0 pulse(0 2 0 1n 1 1 1)\nvin s0 s{stages} pulse(2 0 .1n 5n 1 1 1)\n"
+    );
+    for i in 1..=stages {
+        let input = i - 1;
+        deck.push_str(&format!(
+            "m{i}p s{i} s{input} vdd 0 p1 w=10u l=.15u as=15p ad=15p ps=13u pd=13u\n\
+             m{i}n s{i} s{input} 0 0 n1 w=4u l=.15u as=6p ad=6p ps=7u pd=7u\n"
+        ));
+    }
+    deck.push_str(PD_MODELS);
+    deck.push_str(".options gmin=1e-15\n.tran .2n .6n 0 100p\n.end\n");
+    let mut rejected = 0;
+    let plot = run_with_progress(&deck, &AtomicBool::new(false), |p| {
+        rejected = p.rejected;
+        Ok(())
+    })
+    .unwrap()
+    .0
+    .remove(0);
+    assert_eq!((plot.x.len(), rejected), (25, 1), "accepted, rejected");
+    let tail = &plot.x[plot.x.len() - PD_RING.len()..];
+    for (time, (expected, _)) in tail.iter().zip(PD_RING) {
+        assert!((time - expected).abs() < 1e-18, "{time:e}, {expected:e}");
+    }
+    compare_samples(
+        &plot,
+        ["v(s2)", "v(s10)", "v(s41)", "v(m1p#body)"],
+        PD_RING,
+        [1e-7; 4],
+    );
 }
 
 /// One device that charges its source through a pulsed gate.
