@@ -195,9 +195,16 @@ pub(super) struct Soi {
 #[derive(Clone, Copy)]
 pub(super) struct Iteration {
     pub(super) sign: f64,
-    /// Threshold in physical voltage, including the model polarity.
-    pub(super) threshold: f64,
+    /// Physical gate-source voltage of the first load. ngspice adds
+    /// `type * 0.1` to the signed threshold and `type` maps the sum back to
+    /// node voltages, so a PMOS with a negative threshold also starts positive.
+    pub(super) gate: f64,
+    /// Pin whose voltage against the source is limited as `vbs`. It is the
+    /// unconnected body of a fully depleted device, which carries no current
+    /// but still delays convergence.
     pub(super) film: Option<usize>,
+    /// Whether the instance flag `off` has an effect. `B3SOIFDsetup` clears it.
+    pub(super) sleeps: bool,
 }
 
 const BIN: &str = "nch nsub k1 k2 k1w1 k1w2 k3 k3b w0 nlx lpe0 lpeb vth0 dvt0 dvt1 dvt2 dvt0w dvt1w
@@ -868,8 +875,9 @@ impl Soi {
             && self.source == 2)
             .then_some(Iteration {
                 sign: self.sign,
-                threshold: self.sign * self.vt0,
-                film: self.body,
+                gate: 0.1 + self.vt0,
+                film: self.body.or(self.film_return),
+                sleeps: self.mode == Film::Partial,
             })
     }
 
@@ -2069,6 +2077,8 @@ impl<'a, const N: usize> Bias<'a, N> {
         }
         let ln = self.get("ln", 2e-6);
         let beta = (-0.5 * (self.l / ln).powi(2)).exp();
+        // ngspice drops the neutral-body recombination of a device this short.
+        let lost = if 1. - beta < 1e-2 { 0. } else { 1. - beta };
         let ratio = self.get("lbjt0", 2e-7) * (1. / self.l + 1. / ln);
         let injection = bjt * ratio.powf(self.get("nbjt", 1.));
         // Excess carriers stored in the parasitic bipolar junctions.
@@ -2101,7 +2111,7 @@ impl<'a, const N: usize> Bias<'a, N> {
             let reverse =
                 |limit: f64, n: D<N>| (-v * limit / (0.026 * n * (limit - v).maxf(1e-3))).lexp();
             let scale = self.edge_width(pin, self.w) * self.segments / self.w;
-            (1. - beta) * injection * (exp - 1.) / (1. + if pin == so { hs } else { hd }).sqrt()
+            lost * injection * (exp - 1.) / (1. + if pin == so { hs } else { hd }).sqrt()
                 + scale
                     * (diff * (exp - 1.)
                         + rec

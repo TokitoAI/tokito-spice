@@ -122,6 +122,55 @@ const PD_VARIED_BODY: &[Sample<2>] = &[
     (6.0500000000e-10, [2.9369005090e-01, 1.6564446453e+00]),
 ];
 
+#[rustfmt::skip]
+const FD_OFF: &[Sample<2>] = &[
+    (2.000000000000e-14, [-3.186136926978e-07, 1.773067803690e-11]),
+    (5.020000000000e-11, [-1.027092489850e-01, -4.136955197296e-04]),
+    (5.500000000000e-11, [-3.141193982877e+00, -2.615937646351e-03]),
+    (6.000000000000e-11, [-1.921224798406e+00, -1.535241084134e-04]),
+    (2.556000000000e-10, [-1.360220236414e+00, 6.994366881865e-04]),
+    (2.602000000000e-10, [6.290558144307e-01, 2.714090823611e-04]),
+    (2.670000000000e-10, [4.578034688552e-01, 6.913890390559e-05]),
+    (2.870000000000e-10, [2.557214509270e-01, 1.652940454814e-06]),
+    (3.970000000000e-10, [2.563109291888e-04, 1.788660209919e-08]),
+];
+
+#[rustfmt::skip]
+const FD_OFF_UIC: &[Sample<2>] = &[
+    (2.000000000000e-14, [-9.998076791301e-01, -1.532369786617e-10]),
+    (2.000000000000e-12, [-9.809489082082e-01, -1.526215195891e-10]),
+    (5.600000000000e-12, [-9.704500333508e-01, -7.956018004033e-04]),
+    (8.813902710439e-12, [-1.494503397172e+00, 4.520461859749e-04]),
+    (1.191060487401e-11, [-2.008512779976e+00, 3.146869037562e-03]),
+    (2.191060487401e-11, [-2.775264763979e+00, 2.044454276238e-03]),
+    (4.191060487401e-11, [-3.412540897031e+00, 1.124633344546e-03]),
+    (1.000000000000e-10, [-3.685920532502e+00, 7.532623226495e-04]),
+];
+
+#[rustfmt::skip]
+const FD_UIC: &[Sample<2>] = &[
+    (1.052651159388e-14, [-9.391921203876e-01, -1.507425295699e-10]),
+    (2.000000000000e-12, [-9.213927336878e-01, -1.500388042974e-10]),
+    (5.517581957244e-12, [-9.104912227911e-01, -7.956013158833e-04]),
+    (9.110266706816e-12, [-1.524468599051e+00, -2.202115175072e-03]),
+    (1.135288015652e-11, [-1.913485607513e+00, 3.281723379835e-03]),
+    (2.289902890683e-11, [-2.810299840789e+00, 1.993402055635e-03]),
+    (4.289902890683e-11, [-3.422929350823e+00, 1.110082347766e-03]),
+    (1.000000000000e-10, [-3.685713559719e+00, 7.536530921335e-04]),
+];
+
+#[rustfmt::skip]
+const PD_UIC: &[Sample<2>] = &[
+    (1.044170125580e-14, [9.381004613718e-01, -1.567732637042e-07]),
+    (2.000000000000e-12, [9.205580115648e-01, -1.547540354517e-07]),
+    (5.521202014103e-12, [9.164204810437e-01, 9.063100279404e-04]),
+    (8.928008747040e-12, [1.636957430141e+00, 1.264236475590e-03]),
+    (1.140000000000e-11, [2.164957158886e+00, -3.675961316859e-03]),
+    (2.300000000000e-11, [2.975697834322e+00, -1.733792079026e-03]),
+    (4.300000000000e-11, [3.342361783700e+00, -8.845001767389e-04]),
+    (1.000000000000e-10, [3.460975268740e+00, -7.014742310996e-04]),
+];
+
 fn inverter_chain(partial: bool, varied: bool) -> String {
     let (delay, rise, fall, high, period, step, stop, supply, length, prefix) = if varied {
         (
@@ -166,19 +215,23 @@ fn inverter_chain(partial: bool, varied: bool) -> String {
     deck
 }
 
-fn compare(partial: bool, varied: bool, expected: &[Sample]) {
-    let mut rejected = 0;
+/// `loads` is the count of ngspice 47. It changes if a device limits or starts
+/// differently, which the waveforms do not show.
+fn compare(partial: bool, varied: bool, expected: &[Sample], loads: u128) {
+    let (mut rejected, mut iterations) = (0, 0);
     let plot = run_with_progress(
         &inverter_chain(partial, varied),
         &AtomicBool::new(false),
         |p| {
             rejected = p.rejected;
+            iterations = p.iterations;
             Ok(())
         },
     )
     .unwrap()
     .0
     .remove(0);
+    assert_eq!(iterations, loads, "loads");
     if partial && !varied {
         assert!(
             rejected > 0,
@@ -232,20 +285,71 @@ fn compare_samples<const N: usize>(
 
 #[test]
 fn fully_depleted_waveforms() {
-    compare(false, false, FD);
+    compare(false, false, FD, 909);
 }
 
 #[test]
 fn fully_depleted_waveforms_with_changed_geometry_bias_and_timing() {
-    compare(false, true, FD_VARIED);
+    compare(false, true, FD_VARIED, 586);
 }
 
 #[test]
 fn partially_depleted_waveforms() {
-    compare(true, false, PD);
+    compare(true, false, PD, 1129);
 }
 
 #[test]
 fn partially_depleted_waveforms_with_changed_geometry_bias_and_timing() {
-    compare(true, true, PD_VARIED);
+    compare(true, true, PD_VARIED, 640);
+}
+
+/// One device that charges its source through a pulsed gate.
+fn follower(level: u8, polarity: char, device: &str, uic: bool) -> String {
+    let (vth0, sign) = if polarity == 'p' {
+        ("-0.4", "-")
+    } else {
+        ("0.4", "")
+    };
+    let (capmod, film, k1) = if level == 55 {
+        (3, "50n", ".5")
+    } else {
+        (2, "100n", ".49")
+    };
+    let model = format!(
+        ".model mm {polarity}mos(level={level} vth0={vth0} u0=300 capmod={capmod} tox=4.5n tsi={film} \
+         tbox=80n k1={k1} cgso=.1n cgdo=.1n)\n.save v(s) i(vd)\n"
+    );
+    if uic {
+        format!(
+            "five volt initial conditions\nvd d 0 {sign}5\nve e 0 {sign}5\n\
+             vg g 0 pulse(0 {sign}5 5p 5p 5p 200p 500p)\nm1 d g s e mm w=4u l=.25u {device}\n\
+             rs s 0 5k\ncs s 0 20f\n.ic v(d)={sign}5 v(e)={sign}5 v(s)={sign}1\n\
+             {model}.tran 2p 100p uic\n.end\n"
+        )
+    } else {
+        format!(
+            "pass device\nvd d 0 {sign}1.8\nvg g 0 pulse(0 {sign}2.6 50p 5p 5p 200p 500p)\n\
+             m1 d g s 0 mm w=4u l=.25u {device}\nrs s 0 20k\n{model}.tran 2p 400p\n.end\n"
+        )
+    }
+}
+
+fn compare_follower(deck: &str, expected: &[Sample<2>]) {
+    let plot = run_with_progress(deck, &AtomicBool::new(false), |_| Ok(()))
+        .unwrap()
+        .0
+        .remove(0);
+    compare_samples(&plot, ["v(s)", "i(vd)"], expected, [1e-7, 2e-9]);
+}
+
+#[test]
+fn fully_depleted_device_ignores_off() {
+    compare_follower(&follower(55, 'p', "off", false), FD_OFF);
+    compare_follower(&follower(55, 'p', "off", true), FD_OFF_UIC);
+}
+
+#[test]
+fn initial_conditions_above_the_node_limit() {
+    compare_follower(&follower(55, 'p', "ic=-0.4,-0.3,-0.25", true), FD_UIC);
+    compare_follower(&follower(57, 'n', "ic=0.4,0.3,0.25", true), PD_UIC);
 }
