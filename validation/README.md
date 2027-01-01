@@ -50,13 +50,17 @@ new factors. Bounded runs cap pivot fill. Shunts, explicit pivot settings and
 unsupported devices use the general path, as do steps that fail the guarded
 solve.
 
-DC continuation reuses topology and band factors for eligible unbounded
-voltage or current source sweeps with resistors, independent sources and
-supported diodes. The reusable AC path requires an unbounded sweep with at
-least five frequencies in one grid and plain sparse stamps of suitable
-bandwidth. It reuses the ordered matrix layout and checks each solution
-against the original equations. Unsupported sweeps and rejected solutions
-use the ordinary solver.
+For eligible unbounded voltage or current source sweeps with resistors,
+independent sources and supported diodes, DC continuation reuses the stamp
+layout, free-node ordering, precomputed linear Jacobian entries and band
+workspace. Each Newton correction rebuilds the reduced numerical Jacobian
+with the current diode conductances and factors it in place.
+
+The reusable AC path requires an unbounded sweep with at least five
+frequencies in one grid and plain sparse stamps of suitable bandwidth. It
+reuses the ordered matrix layout and checks each solution against the
+original equations. Unsupported sweeps and rejected solutions use the
+ordinary solver.
 
 Run the focused tests from the repository root. The tests use analytic
 solutions, general-solver comparisons and stored reference values.
@@ -65,7 +69,8 @@ solutions, general-solver comparisons and stored reference values.
 cargo test --offline --test resistive_op --test dc_speed --test ac_speed \
   --test linear_transient --test bjt_latch --test disto_ac
 cargo test --offline --lib five_pin_evaluation_preserves_channel_derivatives
-(cd validation && python3 -m unittest test_soi_alias)
+NGSPICE_SOURCE="${TMPDIR:-/tmp}" \
+  python3 -B -m unittest discover -s validation -p test_soi_alias.py
 ```
 
 The distortion cases check DC bias with `ac=` resistors and small diode and
@@ -87,10 +92,12 @@ exact reference name is absent from the probe and the alias is unambiguous.
 With this alias the PD `RampVg2.cir` check passed both reference signals at
 the existing tolerances.
 
-In the larger-deck checks at `83dd242`, 14 of 19 decks passed the numerical
-comparison. The bounded probe refused the other five at the 4,096-device
-expansion limit. In the separate paired controls, `grid40`, `tran_pwl_rc`
-and `rc100_tran` failed the byte-for-byte output check against the baseline
+The larger-deck checks used the harness at `83dd242` and a probe built from
+`b89822e`. The diff between these revisions affects only an AC residual test.
+Of the 19 decks, 14 passed the numerical comparison. The bounded probe
+refused the other five at the 4,096-device expansion limit. In the separate
+paired controls, `grid40`, `tran_pwl_rc` and `rc100_tran` failed the
+byte-for-byte output check against the baseline
 preflight. Corresponding numeric values differed by at most `4.92e-15`.
 
 ### HICUM/L2, MESFET and HFET iteration

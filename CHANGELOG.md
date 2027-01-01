@@ -5,7 +5,9 @@
 - Solve eligible grounded resistive operating points directly and reuse
   factors across eligible linear transient steps. Both paths support bounded
   and unbounded runs and fall back to the general solver when their checks fail.
-- Reuse topology and band factors for eligible unbounded DC source sweeps.
+- Reuse topology, precomputed linear Jacobian entries and band workspace for
+  eligible unbounded DC source sweeps. Rebuild and refactor the numerical
+  Jacobian for each Newton correction.
   Reuse the sparse matrix layout for eligible unbounded AC sweeps and verify
   each frequency solution against the original equations.
 - Preserve the DC bias when `.disto` uses a resistor's `ac=` value. Improve
