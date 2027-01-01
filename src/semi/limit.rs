@@ -7,6 +7,9 @@
 use super::bsim4::Network;
 use super::{resolved, vars, Core, Device, Kind, MosPoint, Out};
 
+mod hicum;
+pub(super) mod zfet;
+
 /// Which voltages a device takes in an iteration of the search.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Phase {
@@ -28,6 +31,8 @@ pub(crate) enum Phase {
 #[derive(Clone)]
 pub(crate) struct Limits {
     pub(crate) phase: Phase,
+    /// HFET extrapolation uses the second previous timestep.
+    pub(crate) hfet_ratio: f64,
     /// One entry per device.
     pub(crate) held: Vec<Held>,
     /// `reltol` and `abstol`.
@@ -121,6 +126,7 @@ pub(crate) struct Held {
     /// Whether each of these points is a start with `uic`, where the body diode
     /// of a VDMOS has no voltage.
     cold: [bool; 2],
+    zfet: Option<Box<zfet::State>>,
     /// State of a switch.
     pub(crate) switch: crate::switch::State,
 }
@@ -167,6 +173,9 @@ impl Held {
         self.cold = [d.initial.is_some(), self.cold[0]];
         self.points.swap(0, 1);
         self.points[0] = Some((local, meyer));
+        if let Some(state) = &mut self.zfet {
+            state.accept();
+        }
     }
 }
 
@@ -263,7 +272,7 @@ fn warmed(new: f64, old: f64, step: f64, limited: &mut bool) -> f64 {
     }
 }
 
-fn critical(vt: f64, saturation: f64) -> f64 {
+pub(super) fn critical(vt: f64, saturation: f64) -> f64 {
     vt * (vt / (std::f64::consts::SQRT_2 * saturation)).ln()
 }
 
@@ -332,6 +341,8 @@ pub(crate) fn covers(d: &Device, temp: f64, tnom: f64) -> bool {
             d.nodes.len() == core.n()
                 && match &core.kind {
                     Kind::Vbic(m) => m.sound(),
+                    Kind::Hicum(m) => hicum::covers(m),
+                    Kind::Fet(_) | Kind::Hfet(_) => zfet::covers(&core.kind),
                     Kind::Dio(_)
                     | Kind::Bjt(_)
                     | Kind::Jfet(_)
@@ -404,6 +415,9 @@ pub(crate) fn initial(d: &Device, x: &[f64], temp: f64, tnom: f64) -> Option<Vec
     let core = resolved(d, temp, tnom, &mut scratch).ok()?;
     if d.nodes.len() != core.n() {
         return None;
+    }
+    if matches!(core.kind, Kind::Hicum(_)) {
+        return hicum::initial(d, x, temp, tnom);
     }
     let mut local = d.local(x);
     let off = d.params.get("off").is_some_and(|&v| v != 0.);
@@ -702,6 +716,13 @@ pub(crate) fn stamp(
     let held = &mut limits.held[index];
     let mut scratch = super::Scratch::default();
     let core = resolved(d, temp, tnom, &mut scratch)?;
+    match &core.kind {
+        Kind::Hicum(_) => return hicum::stamp(d, index, x, (temp, tnom), limits, y),
+        Kind::Fet(_) | Kind::Hfet(_) if zfet::covers(&core.kind) => {
+            return zfet::stamp(core, d, index, x, limits, y);
+        }
+        _ => {}
+    }
     let off = d.params.get("off").is_some_and(|&v| v != 0.);
     let start = matches!(phase, Phase::Junction);
     if let Kind::Vbic(m) = &core.kind {

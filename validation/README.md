@@ -34,6 +34,73 @@ With the environment above, run `python3 -m unittest test_includes` in this dire
 
 A deck that occurs in multiple directories runs once per eligible path. The JSON inventory records the first path with matching file bytes as `same_content_as`. This identifies repeated inputs even when the paths resolve different local libraries. Count distinct file hashes separately when assessing test diversity.
 
+### HICUM/L2, MESFET and HFET iteration
+
+With `NGSPICE_SOURCE` and `NGSPICE` set as above, use ngspice 47 at revision
+`a80f6e3` for this comparison. Run from the repository root.
+
+```sh
+validation/verify.sh --only '^(tests/(mes|mesa|hfet)/|examples/hicum2/|fam/(bjt_hicum|hfet|mes)|qa/hicum2/)'
+```
+
+The HICUM/L2 iteration holds junction voltages, the internal base-resistance
+drop and the temperature rise. It limits junction and breakdown voltages and
+predicts junction voltages from accepted transient points. This path applies
+to eligible NPN models. PNP and some substrate, avalanche and self-heating
+configurations use the general solver. The HICUM/L2 `uic` startup on the
+limited path uses terminal node voltages. Instance `ic*` values combined with
+`uic` are rejected with an error.
+
+The Statz MESFET uses gate-junction and channel limiting and reuses accepted
+gate charge. HFET1 (level 5) tracks separate capacitive contact voltages.
+HFET2 (level 6) applies gate-junction limiting. Both HFET levels cover `off`
+startup and instance `icvds` and `icvgs` under `uic`. MESA levels 2 through 4
+are included in the comparison and use the general solver.
+
+The command selects 1,467 cases. Before and after these changes, 1,462 of them
+recorded `PASS_FULL`. The same five exceptions appear in both runs, as
+described below.
+
+Both runs recorded `FAIL_NUMERIC` for `tests/hfet/inverter.cir`. ngspice 47 can carry HFET1's inverse flag from a
+reverse-biased instance into a forward-biased instance. The offline
+mixed-instance check tests both instance orders against ngspice currents
+obtained with each instance isolated.
+
+Both runs hit the 30-second probe limit for
+`examples/hicum2/hic2_tran.sp`. For `examples/hicum2/hic2_noise.sp`, the
+common vectors met the comparison tolerances, and missing individual
+noise-source vectors left the result at `PASS_PARTIAL`. Both runs also
+recorded reference timeouts for `tests/mesa/mesa-12.cir` and
+`tests/mesa/mesa12.cir`.
+
+Run the offline Rust checks from the repository root. They use stored
+reference values and require no ngspice executable.
+
+```sh
+cargo test --offline --lib hicum
+cargo test --offline --test hicum_iteration
+cargo test --offline --test zfet_iteration
+cargo test --offline --test multiplicity fet_junction_gmin_scales_once_with_m
+```
+
+The HICUM/L2 iteration tests run ten synthetic NPN transients. Each test
+checks the accepted point count and compares six sampled points with ngspice 47
+to within 1e-8 relative in time and 1e-7 V in node voltage. The circuits cover
+amplifiers, switching, `uic`, `m=3`, self-heating, delayed charge, breakdown,
+tunnelling and the collector barrier. Separate checks cover `off` startup,
+rejected `ic` values and a PNP operating point that mirrors the NPN result.
+
+These samples do not establish complete HICUM/L2 transient parity. Separate
+exploratory circuits, outside the 1,467 cases, still differ from ngspice 47.
+Examples with non-quasi-static delay (NQS) or without `cjci0` drift by up to
+about 70 microvolts. Long amplifier runs with `m=3` or `area=3` accept a
+different number of time points. The comparison tolerances are unchanged.
+
+The HFET and Statz cases check transient time grids and sampled voltages.
+The multiplicity check covers junction `gmin` for Statz MESFET, JFET level 2
+and MESA levels 2 through 4, including fractional multipliers, area scaling
+and high-impedance gate bias.
+
 ### Digital event listings
 
 For reviewed XSPICE stimulus, RAM and state-machine programs, the harness checks

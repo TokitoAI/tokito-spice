@@ -1,6 +1,7 @@
 //! HICUM/L2 (BJT level 8). The unknown in the integral charge-control
 //! relation is total weighted hole charge. Its implicit derivative feeds
 //! the same local Jacobian as the junction and series-network equations.
+use super::vbic::Branches;
 use super::*;
 
 pub(super) struct Model {
@@ -14,7 +15,21 @@ pub(super) struct Model {
     heat: Option<usize>,
     nqs: Option<usize>,
     substrate: bool,
+    /// Whether this is the start of a transient with `uic`.
+    cold: bool,
 }
+
+/// The direction of the dual numbers that no node of a device uses. It
+/// carries the distance of the nodes from the voltages that an iteration holds.
+const LANE: usize = ND - 1;
+
+/// Slots of the held junction voltages.
+const BE: usize = 0;
+const BC: usize = 1;
+const PE: usize = 2;
+const PC: usize = 3;
+const SC: usize = 4;
+const PB: usize = 5;
 
 const PARAMETERS:&str="level version tnom dt c10 qp0 ich hf0 hfe hfc hjei ahjei rhjei hjci ibeis mbei ireis mrei ibeps mbep ireps mrep mcf tbhrec ibcis mbci ibcxs mbcx ibets abet tunode favl qavl kavl alfav alqav alkav rbi0 rbx fgeo fdqr0 fcrbi fqi re rcx itss msf iscs msc tsf rsu csu cjei0 vdei zei ajei cjep0 vdep zep ajep cjci0 vdci zci vptci cjcx0 vdcx zcx vptcx fbcpar fbepar cjs0 vds zs vpts cscp0 vdsp zsp vptsp t0 dt0h tbvl tef0 gtfe thcs ahc fthc rci0 vlim vces vpt aick delck tr vcbar icbar acbar cbepar cbcpar alqf alit flnqs kf af cfbe flcono kfre afre latb latl vgb alt0 kt0 zetaci alvs alces zetarbi zetarbx zetarcx zetare zetacx vge vgc vgs f1vg f2vg zetact zetabet alb dvgbe zetahjei zetavgbe flsh rth zetarth alrth cth flcomp";
 
@@ -141,6 +156,7 @@ pub(super) fn build(
         nodes: [c, bp, e, b, s],
         heat,
         substrate: nt == 4,
+        cold: d.initial.is_some(),
     };
     Ok(Core {
         gmin: d.gmin,
@@ -239,16 +255,222 @@ impl Model {
         }
     }
 
+    fn param(&self, name: &str, default: f64) -> f64 {
+        self.params.get(name).copied().unwrap_or(default)
+    }
+
+    /// Whether the iteration of ngspice 47 can be followed. It has no working
+    /// PNP, tests the emitter drop of a fully heated device with the wrong sign,
+    /// and loses the saturation current of an older substrate transistor.
+    pub(super) fn sound(&self) -> bool {
+        let get = |name: &str| self.param(name, 0.);
+        let modern = get("flcomp") >= 2.3;
+        // Smaller resistances are left out of the dissipated power.
+        let counted = |name: &str| get(name) == 0. || get(name) / self.scale >= 1e-3;
+        let heating = self.heat.is_none()
+            || counted("rth")
+                && (get("flsh") != 2. || get("re") == 0. && counted("rcx") && counted("rbx"));
+        self.polarity > 0.
+            && self.param("ibeis", 1e-18) > 0.
+            && (175.0..=599.).contains(&self.temp)
+            && (modern || get("itss") == 0.)
+            && (get("favl") <= 0. || get("qavl") > 0.)
+            && heating
+    }
+
+    /// The device temperature, which saturates at 600 K.
+    fn heated(&self, rise: D) -> D {
+        let temp = (self.temp + rise).maxf(73.15);
+        if temp.v > 599. {
+            600. - (599. - temp).exp()
+        } else {
+            temp
+        }
+    }
+
+    /// The built-in voltage `vd` of a junction at the temperature `temp`.
+    fn barrier(&self, temp: D, vd: f64, gap: f64) -> D {
+        let (vt, ratio) = (temp * KOQ, temp / self.nominal);
+        let nominal = vd + 2. * KOQ * self.nominal * (1. - (-vd / (KOQ * self.nominal)).exp()).ln();
+        let mg = 3. - self.param("f1vg", -1.02377e-4) / KOQ;
+        let raw = nominal * ratio + gap * (1. - ratio) - mg * vt * ratio.ln();
+        raw + 2. * vt * ((1. + (1. + 4. * (-raw / vt).lexp()).sqrt()) * 0.5).ln()
+    }
+
+    /// The thermal voltage and the saturation current that set the critical
+    /// voltage of every junction, for a device warmer by `rise`. The last value is
+    /// the base-collector voltage below which avalanche moves the limits.
+    pub(super) fn junction(&self, rise: f64) -> (f64, f64, Option<f64>) {
+        let temp = self.heated(D::c(rise));
+        let gap = 0.5 * (self.param("vgb", 1.17) + self.param("vgc", 1.17));
+        let breakdown = self.params.contains_key("favl").then(|| {
+            let vd = self.param("vdci", 0.7);
+            let built = if self.param("cjci0", 1e-20) > 0. {
+                self.barrier(temp, vd, gap).v
+            } else {
+                vd
+            };
+            -3. * built
+        });
+        let saturation = self.scale * self.param("ibeis", 1e-18);
+        (temp.v * KOQ, saturation, breakdown)
+    }
+
+    /// The branch voltages at the local voltages `x`. A transient with `uic`
+    /// starts from the outer nodes, and its substrate junction from the
+    /// collector voltage against the substrate, as in ngspice.
+    pub(super) fn branches(&self, x: &[f64], cold: bool) -> Branches {
+        let [c, bp, e, b, s] = self.nodes;
+        let substrate = |pin: usize| if self.substrate { x[pin] } else { 0. };
+        if cold {
+            let (be, bc) = (x[1] - x[2], x[1] - x[0]);
+            return Branches {
+                junctions: [be, bc, be, bc, x[0] - substrate(3), 0.],
+                ..Branches::default()
+            };
+        }
+        Branches {
+            junctions: [
+                x[b] - x[e],
+                x[b] - x[c],
+                x[bp] - x[e],
+                x[bp] - x[c],
+                substrate(s) - x[c],
+                x[bp] - x[b],
+            ],
+            heat: self.heat.map_or(0., |node| x[node]),
+            ..Branches::default()
+        }
+    }
+
+    /// The local voltages `x` with the outer voltages on the private nodes, for
+    /// a transient that starts with `uic`.
+    pub(super) fn cold_start(&self, x: &[f64]) -> Vec<f64> {
+        let [c, bp, e, b, s] = self.nodes;
+        let mut local = x.to_vec();
+        local
+            .iter_mut()
+            .skip(if self.substrate { 4 } else { 3 })
+            .for_each(|v| *v = 0.);
+        for (node, outer) in [(c, 0), (bp, 1), (b, 1), (e, 2)] {
+            local[node] = x[outer];
+        }
+        if self.substrate {
+            local[s] = x[3];
+        }
+        local
+    }
+
+    /// The branch voltages that an operating point starts from.
+    pub(super) fn starting(&self, edge: f64) -> Branches {
+        Branches {
+            junctions: [edge, 0., edge, 0., 0., 0.],
+            ..Branches::default()
+        }
+    }
+
+    /// The tangent of ngspice at the branch voltages `held`, extrapolated to
+    /// the node voltages `x`, with `gmin` across every junction. At `rest` the
+    /// linear branches and the delayed states are held at zero too. Also returns
+    /// the currents that decide convergence, each with its change on the way to
+    /// `x`.
+    pub(super) fn held(
+        &self,
+        x: &[f64],
+        held: &Branches,
+        rest: bool,
+        gmin: f64,
+    ) -> (Out, Vec<(f64, f64)>) {
+        let gmin = self.junction_gmin(gmin);
+        let local = vars(x);
+        let (mut out, mut tests) = self.biased(&local, 1., false, false, Some((held, rest)));
+        for value in out.i.iter_mut().chain(&mut out.q) {
+            value.v += std::mem::take(&mut value.g[LANE]);
+        }
+        let present = self.branches(x, false).junctions;
+        for (slot, (current, change)) in tests.iter_mut().enumerate().take(5) {
+            *current += gmin * held.junctions[slot];
+            *change += gmin * (present[slot] - held.junctions[slot]);
+        }
+        self.shunt(&local, &mut out, gmin);
+        (out, tests)
+    }
+
+    pub(super) fn junction_gmin(&self, scaled_gmin: f64) -> f64 {
+        // ngspice adds CKTgmin after scaling the HICUM parameters by m.
+        scaled_gmin / self.mult
+    }
+
+    pub(super) fn shunt(&self, x: &[D], out: &mut Out, gmin: f64) {
+        let [c, bp, e, b, s] = self.nodes;
+        for (p, n) in [(b, e), (b, c), (bp, e), (bp, c)] {
+            let current = (x[p] - x[n]) * gmin;
+            out.i[p] = out.i[p] + current;
+            out.i[n] = out.i[n] - current;
+        }
+        // The substrate of a device without that terminal is ground.
+        let substrate = if self.substrate { x[s] } else { D::c(0.) };
+        let current = (x[c] - substrate) * gmin;
+        out.i[c] = out.i[c] + current;
+        if self.substrate {
+            out.i[s] = out.i[s] - current;
+        }
+    }
+
     pub(super) fn eval(&self, x: &[D], lam: f64, noise: bool, ac: bool) -> Out {
-        let p = |k: &str, def: f64| self.params.get(k).copied().unwrap_or(def);
+        if !self.cold {
+            return self.biased(x, lam, noise, ac, None).0;
+        }
+        let at: Vec<f64> = x.iter().map(|x| x.v).collect();
+        let bias = self.branches(&at, true);
+        let mut out = self.biased(x, lam, noise, ac, Some((&bias, false))).0;
+        for value in out.i.iter_mut().chain(&mut out.q) {
+            value.g[LANE] = 0.;
+        }
+        out
+    }
+
+    fn biased(
+        &self,
+        x: &[D],
+        lam: f64,
+        noise: bool,
+        ac: bool,
+        bias: Option<(&Branches, bool)>,
+    ) -> (Out, Vec<(f64, f64)>) {
+        let p = |k: &str, def: f64| self.param(k, def);
         let get = |k: &str| p(k, 0.);
         let [c, bp, e, b, s] = self.nodes;
         let sign = self.polarity;
         let a = self.scale;
         let m = self.mult;
-        let temp = (self.temp + self.heat.map_or(D::c(0.), |i| x[i]))
-            .maxf(73.15)
-            .minf(600.);
+        // A held branch keeps its voltage, with the way to the nodes apart.
+        let moved = |mut u: D, to: f64| {
+            u.g[LANE] = u.v - to;
+            u.v = to;
+            u
+        };
+        let hold = |u: D, slot: usize| match bias {
+            Some((held, _)) => moved(u, held.junctions[slot]),
+            None => u,
+        };
+        let free = |u: D| match bias {
+            Some((_, true)) => moved(u, 0.),
+            _ => u,
+        };
+        // ngspice integrates a charge along its own branch alone.
+        let along = |charge: D, slope: f64, u: D| match bias {
+            Some(_) => D {
+                v: charge.v,
+                g: u.g.map(|g| slope * g),
+            },
+            None => charge,
+        };
+        let rise = self.heat.map_or(D::c(0.), |i| match bias {
+            Some((held, _)) => moved(x[i], held.heat),
+            None => x[i],
+        });
+        let temp = self.heated(rise);
         let vt = temp * KOQ;
         let dt = temp - self.nominal;
         let ratio = temp / self.nominal;
@@ -267,13 +489,10 @@ impl Model {
             let vd = p(&format!("vd{id}"), vd);
             let z = p(&format!("z{id}"), z);
             let cap = p(&format!("cj{id}0"), c0);
-            let nominal =
-                vd + 2. * KOQ * self.nominal * (1. - (-vd / (KOQ * self.nominal)).exp()).ln();
-            let raw = nominal * ratio + gap * (1. - ratio) - mg * vt * log;
             let built = if cap == 0. {
                 D::c(vd)
             } else {
-                raw + 2. * vt * ((1. + (1. + 4. * (-raw / vt).lexp()).sqrt()) * 0.5).ln()
+                self.barrier(temp, vd, gap)
             };
             let peak = if emitter {
                 p(&format!("aj{id}"), 2.5) * built / vd
@@ -293,11 +512,15 @@ impl Model {
         let mut bc_j = junction("ci", 1e-20, 0.7, 0.4, (gb + gc) * 0.5, false);
         bc_j.cap = bc_j.cap * a;
         let voltage = |i: usize, j: usize| (x[i] - x[j]) * sign;
-        let be = voltage(b, e);
-        let bc = voltage(b, c);
-        let ce = voltage(c, e);
-        let pe = voltage(bp, e);
-        let pc = voltage(bp, c);
+        let be = hold(voltage(b, e), BE);
+        let bc = hold(voltage(b, c), BC);
+        let ce = if bias.is_some() {
+            be - bc
+        } else {
+            voltage(c, e)
+        };
+        let pe = hold(voltage(bp, e), PE);
+        let pc = hold(voltage(bp, c), PC);
         let (qbe, cbe) = be_j.eval(be, vt);
         let (qbc, cbc) = bc_j.eval(bc, vt);
         bc_j.punch = 100.;
@@ -441,12 +664,29 @@ impl Model {
         };
         // Solve q = base + weighted stored charge. A unit perturbation in
         // one derivative lane isolates d(stored)/dq at fixed terminal bias.
-        let mut q = base * 0.5
-            + ((base * 0.5).sq() + tau * forward + tr * reverse)
-                .maxf(1e-60)
-                .sqrt();
+        let total = |base: D| {
+            base * 0.5
+                + ((base * 0.5).sq() + tau * forward + tr * reverse)
+                    .maxf(1e-60)
+                    .sqrt()
+        };
+        let mut q = total(base);
         let initial = transport(q);
-        if initial.2.v > 1e-5 * q.v || get("ich") > 0. {
+        // ngspice solves for the charge only where the stored charge or the high
+        // current correction matters.
+        let (ich, small) = (get("ich"), 1e-5 * q.v);
+        if initial.2.v <= small && (ich == 0. || forward.v <= small * ich) {
+            if bias.is_some() {
+                // At low currents ngspice takes the product of the hole charge
+                // and the voltage for the slope of this charge.
+                let excess = base.v * be.v + base.g[e];
+                let mut skewed = base;
+                for (slope, along) in skewed.g.iter_mut().zip(be.g) {
+                    *slope += excess * along;
+                }
+                q = total(skewed);
+            }
+        } else {
             for k in 0..40 {
                 let held = transport(D::c(q.v)).4;
                 let slope = transport(D::var(q.v, 0)).4.g[0] - held.g[0];
@@ -521,7 +761,7 @@ impl Model {
             let t0 = get("t0");
             let gain = t0 / delay.maxf(1e-24);
             let transit = p("alit", 0.333) * t0;
-            let [first, last, charge] = [x[i], x[i + 1], x[i + 2] / t0];
+            let [first, last, charge] = [free(x[i]), free(x[i + 1]), free(x[i + 2]) / t0];
             out.i[i] = gain * (last - fwd);
             out.i[i + 1] = gain * (last - first);
             out.i[i + 2] = gain * (charge - qf / t0);
@@ -559,8 +799,9 @@ impl Model {
         if full {
             power = power + ibe * be + ibc * bc + ipe * pe + ipc * pc;
         }
+        let mut below = [D::c(0.); 2];
         if self.substrate {
-            let sc = voltage(s, c);
+            let sc = hold(voltage(s, c), SC);
             let substrate_scale = |gap, n: f64| {
                 if modern {
                     scale(mg - 1.5, gap)
@@ -582,12 +823,11 @@ impl Model {
             let sr = diode(sc, p("msf", 1.), sat);
             // Substrate transport is not an independent shot source.
             pair(&mut out.i, bp, s, sign * (sf - sr));
-            let qs = junction("s", 0., 0.6, 0.5, (gs + gc) * 0.5, false)
-                .eval(sc, vt)
-                .0;
-            pair(&mut out.q, s, c, sign * qs);
+            below = [sf - sr, isc];
+            let (qs, cs) = junction("s", 0., 0.6, 0.5, (gs + gc) * 0.5, false).eval(sc, vt);
+            pair(&mut out.q, s, c, sign * along(qs, cs.v, sc));
             let transit = get("tsf") * ratio.powf(p("zetacx", 1.) - 1.) * (sf + sat);
-            pair(&mut out.q, bp, c, sign * transit);
+            pair(&mut out.q, bp, c, sign * along(transit, transit.g[bp], pc));
             out.track[0] = qs.v;
             out.track[1] = transit.v;
             if get("cscp0") > 0. {
@@ -595,9 +835,9 @@ impl Model {
                 // substrate capacitance instead of a depletion junction.
                 let v = voltage(3, 0);
                 let charge = if p("vdsp", 0.6) > 0. {
-                    junction("sp", get("cscp0"), 0.6, 0.5, (gs + gc) * 0.5, false)
-                        .eval(v, vt)
-                        .0
+                    let (charge, cap) =
+                        junction("sp", get("cscp0"), 0.6, 0.5, (gs + gc) * 0.5, false).eval(v, vt);
+                    along(charge, cap.v, v)
                 } else {
                     get("cscp0") * v
                 };
@@ -608,18 +848,30 @@ impl Model {
                 pair(&mut out.q, 3, s, get("csu") * (x[3] - x[s]));
             }
         }
-        pair(&mut out.q, b, e, sign * (qbe + stored));
+        let (held_be, held_stored) = if self.nqs.is_some() {
+            (along(qbe, cbe.v, be), stored)
+        } else {
+            (along(qbe, cbe.v, be), along(stored, -stored.g[e], be))
+        };
+        pair(&mut out.q, b, e, sign * (held_be + held_stored));
         // The HICUM small-signal punch-through capacitance uses the
         // smoothed capacitance profile directly. Keep the charge's
         // temperature derivative and use this profile for electrical bias.
         let mut stored_bc = qbc;
         stored_bc.g[b] = sign * cbc.v;
         stored_bc.g[c] = -sign * cbc.v;
-        pair(&mut out.q, b, c, sign * (stored_bc + tr * rev));
+        let returned = along(tr * rev, -tr * rev.g[c], bc);
+        pair(
+            &mut out.q,
+            b,
+            c,
+            sign * (along(stored_bc, cbc.v, bc) + returned),
+        );
         let ext_be = junction("ep", 1e-20, 0.9, 0.5, (gb + ge) * 0.5, true);
         let (qpe, cpe) = ext_be.eval(pe, vt);
-        pair(&mut out.q, bp, e, sign * m * qpe);
+        pair(&mut out.q, bp, e, sign * m * along(qpe, cpe.v, pe));
         out.track[3..8].copy_from_slice(&[qbe.v, stored.v, qbc.v, (tr * rev).v, m * qpe.v]);
+        let mut tunnels = [D::c(0.); 2];
         if get("ibets") > 0. && (be.v < 0. || pe.v < 0.) {
             let (node, u, j, cap, v0) = if p("tunode", 1.) == 1. {
                 (bp, pe, &ext_be, cpe, p("vdep", 0.9))
@@ -637,16 +889,22 @@ impl Model {
                 let width = built.powf(-j.z);
                 let density = get("ibets") * a * width * eg.sqrt() * built.sq();
                 let exponent = p("abet", 40.) * eg.powf(-1.5) / (built * width);
-                // The reference AC stamp treats Cj as a bias value.
-                let cap = if ac { D::c(cap.v) } else { cap };
+                // The reference stamps treat Cj as a bias value.
+                let cap = if ac || bias.is_some() {
+                    D::c(cap.v)
+                } else {
+                    cap
+                };
                 let field = (cap / j.cap).powf(1. - 1. / j.z);
                 let tunnel = density * (u / j.built) * field * (-exponent / field).exp();
                 pair(&mut out.i, node, e, sign * tunnel);
+                tunnels[usize::from(p("tunode", 1.) == 1.)] = tunnel;
             }
         }
         if bp != b && get("fcrbi") > 0. {
             let capacitance = get("fcrbi") * (cbe + cbc + (tau * fwd + tr * rev) / vt);
-            let charge = (x[bp] - x[b]) * capacitance;
+            let drop = hold(x[bp] - x[b], PB);
+            let charge = along(drop * capacitance, capacitance.v, drop);
             pair(&mut out.q, bp, b, charge);
             out.track[8] = charge.v;
         }
@@ -659,25 +917,21 @@ impl Model {
         let first = outside.min(overlap);
         let fraction = if cj > 0. { (outside - first) / cj } else { 0. };
         let split = p("fbepar", 1.);
-        for (slot, i, frac, cap, fe) in [
-            (9, 1, fraction, first, 1. - split),
-            (10, bp, 1. - fraction, overlap - first, split),
+        for (slot, i, u, frac, cap, fe) in [
+            (9, 1, voltage(1, c), fraction, first, 1. - split),
+            (10, bp, pc, 1. - fraction, overlap - first, split),
         ] {
-            let depletion = frac * ext_bc.eval(voltage(i, c), vt).0;
+            let (charge, profile) = ext_bc.eval(u, vt);
+            let depletion = frac * along(charge, profile.v, u);
             out.track[slot] = m * depletion.v;
-            pair(
-                &mut out.q,
-                i,
-                c,
-                sign * m * (depletion + cap * voltage(i, c)),
-            );
+            pair(&mut out.q, i, c, sign * m * (depletion + cap * u));
             pair(&mut out.q, i, 2, m * fe * get("cbepar") * (x[i] - x[2]));
         }
-        let mut resistor = |i: usize, j: usize, r: D| {
+        let mut resistor = |i: usize, j: usize, drop: D, r: D| {
             let g = 1. / (lam.max(1e-12) * r);
-            let drop = x[i] - x[j];
             pair(&mut out.i, i, j, g * drop);
-            if full {
+            // The substrate resistance does not heat the device.
+            if full && i != 3 {
                 power = power + g * drop.sq();
             }
             if noise {
@@ -697,30 +951,33 @@ impl Model {
             (2, e, "re", "zetare"),
         ] {
             if i != j {
-                resistor(i, j, get(key) * ratio.powf(get(z)) / a);
+                resistor(i, j, free(x[i] - x[j]), get(key) * ratio.powf(get(z)) / a);
             }
         }
         if self.substrate && s != 3 {
-            resistor(3, s, D::c(get("rsu")));
+            resistor(3, s, free(x[3] - x[s]), D::c(get("rsu") / m));
         }
         if b != bp {
             // HICUM linearizes spreading resistance with the collector
             // junction charge and the crowding current held at their bias values.
-            let qbc = if ac { D::c(qbc.v) } else { qbc };
-            let ibe = if ac { D::c(ibe.v) } else { ibe };
+            let fixed = ac || bias.is_some();
+            let qbc = if fixed { D::c(qbc.v) } else { qbc };
+            let ibe = if fixed { D::c(ibe.v) } else { ibe };
             let modulation = positive(
                 1. + (qbe + qbc + qf) / (equilibrium * (1. + get("fdqr0"))),
                 0.01,
             );
             let mut r = get("rbi0") * ratio.powf(get("zetarbi")) / (a * modulation);
             let crowd = r * ibe * p("fgeo", 0.6557) / vt;
-            if crowd.v > 1e-8 {
+            if crowd.v >= 1e-6 {
                 r = r * (1. + crowd).ln() / crowd;
+            } else if crowd.v > 0. {
+                r = r * (1. - 0.5 * crowd);
             }
             if (qbe + qf).v > 0. {
                 r = r * (qbe + qf * p("fqi", 1.)) / (qbe + qf);
             }
-            resistor(bp, b, r);
+            resistor(bp, b, hold(x[bp] - x[b], PB), r);
         }
         if noise {
             for (i, j, current, key, exponent) in [
@@ -746,10 +1003,31 @@ impl Model {
         }
         if let Some(i) = self.heat {
             let rth = get("rth") * (1. + get("alrth") * dt) * ratio.powf(get("zetarth")) / a;
-            out.i[i] = x[i] / rth - power;
-            out.q[i] = x[i] * (get("cth").max(1e-12) * a);
+            out.i[i] = rise / rth - power;
+            out.q[i] = rise * (get("cth").max(1e-12) * a);
         }
-        out
+        if bias.is_none() {
+            return (out, Vec::new());
+        }
+        // The prediction of the outer base-collector current takes the step of
+        // the inner junction, and the delayed transfer current is left out.
+        let moving = if self.nqs.is_some() { -rev } else { transfer };
+        let mut tests: Vec<_> = [
+            ibe_total - tunnels[0],
+            ibc - avalanche,
+            ipe_total - tunnels[1],
+            ipc,
+            below[1],
+            moving,
+            below[0],
+        ]
+        .iter()
+        .map(|current| (current.v, current.g[LANE]))
+        .collect();
+        if self.heat.is_some() {
+            tests.push((power.v, power.g[LANE]));
+        }
+        (out, tests)
     }
 }
 

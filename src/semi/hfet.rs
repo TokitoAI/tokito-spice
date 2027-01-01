@@ -73,6 +73,7 @@ pub(super) fn build(
             ("w", &[]),
             ("l", &[]),
             ("m", &[]),
+            ("off", &[]),
             ("icvds", &[]),
             ("icvgs", &[]),
         ],
@@ -333,7 +334,35 @@ impl Hfet {
         (source, drain)
     }
 
+    pub(super) fn iteration(&self) -> super::limit::zfet::Channel {
+        let vt = KOQ * REFTEMP;
+        let edge = super::limit::critical(KOQ * self.t, 1e-11);
+        super::limit::zfet::Channel {
+            nodes: [self.dp, self.gp, self.sp],
+            ty: self.ty,
+            mult: self.mult,
+            threshold: self.threshold,
+            junction: (!self.first).then_some((vt, edge)),
+            contacts: self.first.then_some([self.sc, self.dc]),
+        }
+    }
+
     pub(super) fn eval(&self, v: &[D], lam: f64, next: Option<&mut Meyer>) -> Out {
+        self.load(v, lam, next, false, None)
+    }
+
+    pub(super) fn eval_iteration(&self, v: &[D], contacts: Option<[f64; 2]>) -> Out {
+        self.load(v, 1., None, true, contacts)
+    }
+
+    fn load(
+        &self,
+        v: &[D],
+        lam: f64,
+        next: Option<&mut Meyer>,
+        iteration: bool,
+        contacts: Option<[f64; 2]>,
+    ) -> Out {
         let mut i = vec![D::c(0.); v.len()];
         let mut q = i.clone();
         let mut add = |a: usize, b: usize, j: D| {
@@ -357,14 +386,23 @@ impl Hfet {
         } else {
             (self.junction(gs, true), self.junction(gd, false))
         };
-        add(self.dp, self.sp, self.ty * sign * project(ch.id));
+        let mut id = project(ch.id);
+        if iteration && sign < 0. {
+            // The reverse load changes the sign of the channel current,
+            // but keeps the forward gate transconductance in the stamp.
+            id = id - 2. * (gs - gs.v) * ch.id.g[0];
+        }
+        add(self.dp, self.sp, self.ty * sign * id);
         add(self.gp, self.sp, self.ty * source);
         add(self.gp, self.dp, self.ty * drain);
 
         let prev = self.history.unwrap_or_default();
         let mut state = Meyer::default();
         let pairs = [(self.gp, self.sc), (self.gp, self.dc), (self.dp, self.sp)];
-        let volts = pairs.map(|(a, b)| v[a] - v[b]);
+        let mut volts = pairs.map(|(a, b)| v[a] - v[b]);
+        if let Some(contacts) = contacts {
+            [volts[0].v, volts[1].v] = contacts.map(|v| self.ty * v);
+        }
         let mut caps = [ch.cs, ch.cd, self.p.or("cds", 0.)];
         if sign < 0. {
             caps.swap(0, 1)
