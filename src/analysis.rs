@@ -588,9 +588,16 @@ fn reusable_ac(
 fn ac_grid(c: &Circuit, grid: Vec<f64>, b: &mut Budget<'_>) -> Result<Plot, String> {
     timed!("ac");
     let bias = solve(c, b)?;
-    let sparse = sparse::selected(c)
-        .then(|| sparse_ac(c, &bias))
-        .transpose()?;
+    let sparse = if sparse::selected(c) {
+        let stamps = sparse_ac(c, &bias)?;
+        if stamps.ac_needs_wide_stamps(b)? {
+            Some(sparse::with_ac_stamp_tails(|| sparse_ac(c, &bias))?)
+        } else {
+            Some(stamps)
+        }
+    } else {
+        None
+    };
     let mut fast = reusable_ac(c, grid.len(), sparse.as_ref(), b)?;
     let l = sparse
         .is_none()
