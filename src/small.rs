@@ -1,7 +1,7 @@
 //! Small-signal analyses on the DC linearization: `.tf`, `.noise` and `.sens`.
 //!
-//! Every analysis starts from the unperturbed operating point returned by
-//! `solve` and the Jacobian pair `G + jwC` from `linearize`, so nonlinear
+//! Every analysis starts from the unperturbed operating point and the
+//! Jacobian pair `G + jwC` from `linearize`, so nonlinear
 //! devices are represented only through their bias-point derivatives.
 //!
 //! * `.tf` solves `G x = b` twice: once for the unit stimulus on the input
@@ -1195,7 +1195,7 @@ fn sensitivity_plots(
 ) -> Result<Vec<Plot>, String> {
     let ac = freqs.is_some();
     let size = c.size();
-    let x0 = solve(c, b)?;
+    let x0 = sensitivity_bias(c, b)?;
     let out_unit = if out.voltage { "V" } else { "A" };
     let probe_vec = unit_probe(size, out.plus, out.minus);
     let mut work = c.clone();

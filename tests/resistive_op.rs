@@ -45,6 +45,18 @@ fn grounded_sources_and_branch_currents_in_one_iteration() {
 }
 
 #[test]
+fn dc_sensitivity_is_zero_for_an_unloaded_resistor() {
+    let deck = "Unloaded RC network\nV1 in 0 1\nR1 in out 1k\nC1 out 0 1u\n.sens v(out)\n.end\n";
+    let (plots, _) = run_with_progress(deck, &AtomicBool::new(false), |_| Ok(())).unwrap();
+    let derivative = plots[0]
+        .traces
+        .iter()
+        .find(|t| t.name == "d(v(out))/d(r1)")
+        .unwrap();
+    assert_eq!(derivative.values, [0.]);
+}
+
+#[test]
 fn explicit_pivots_use_the_general_solver() {
     let deck = BRIDGE.replace(".op", ".options pivrel=1m\n.op");
     let mut iterations = 0;

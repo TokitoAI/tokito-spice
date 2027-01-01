@@ -908,19 +908,31 @@ fn iterate_with_load(
 /// The operating point. When no method finds one, the end of a short transient
 /// takes its place, as in ngspice.
 pub(crate) fn solve(c: &Circuit, budget: &mut Budget<'_>) -> Result<Vec<f64>, String> {
-    located(c, budget, true).map_err(|e| budget.numerical(e))
+    located(c, budget, BiasMode::Fast).map_err(|e| budget.numerical(e))
+}
+
+/// Sensitivity differentiates device residuals at this point, where even a
+/// roundoff-sized voltage drop from the resistive fast path affects a partial.
+pub(crate) fn sensitivity_bias(c: &Circuit, budget: &mut Budget<'_>) -> Result<Vec<f64>, String> {
+    located(c, budget, BiasMode::General).map_err(|e| budget.numerical(e))
 }
 
 /// The operating point that a transient starts from, with the errors that
 /// ngspice leaves in it.
 pub(super) fn starting_point(c: &Circuit, budget: &mut Budget<'_>) -> Result<Vec<f64>, String> {
-    located(c, budget, false).map_err(|e| budget.numerical(e))
+    located(c, budget, BiasMode::Transient).map_err(|e| budget.numerical(e))
 }
 
-fn located(c: &Circuit, budget: &mut Budget<'_>, polish: bool) -> Result<Vec<f64>, String> {
+enum BiasMode {
+    Fast,
+    General,
+    Transient,
+}
+
+fn located(c: &Circuit, budget: &mut Budget<'_>, mode: BiasMode) -> Result<Vec<f64>, String> {
     budget.phase(crate::Phase::Bias)?;
     timed!("bias");
-    if polish {
+    if matches!(mode, BiasMode::Fast) {
         if let Some(x) = resistive::solve(c, budget)? {
             return Ok(x);
         }
@@ -928,7 +940,7 @@ fn located(c: &Circuit, budget: &mut Budget<'_>, polish: bool) -> Result<Vec<f64
     let zero = vec![0.; c.size()];
     let mut start = zero.clone();
     match operating::search(c, budget)? {
-        operating::Found::Point(x) if !polish => return Ok(x),
+        operating::Found::Point(x) if matches!(mode, BiasMode::Transient) => return Ok(x),
         operating::Found::Point(x) => {
             if let Ok(x) = newton(c, &x, 0., &zero, budget) {
                 return Ok(x);
@@ -1121,14 +1133,17 @@ mod soi_tests {
         )
         .unwrap();
         let before = b.work;
-        located(&c, &mut b, true).unwrap();
+        located(&c, &mut b, BiasMode::Fast).unwrap();
         assert!(!b.notes.is_empty());
         assert_eq!(b.context.progress.time, None);
         // The last work charge belongs to the optional Newton polish.
         let mut limited = new_budget(&flag);
         limited.context.running = true;
         limited.work = before - b.work - 1;
-        assert_eq!(located(&c, &mut limited, true).unwrap_err(), WORK_LIMIT);
+        assert_eq!(
+            located(&c, &mut limited, BiasMode::Fast).unwrap_err(),
+            WORK_LIMIT
+        );
         assert!(!limited.notes.is_empty());
     }
 
