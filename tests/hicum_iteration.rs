@@ -189,6 +189,237 @@ fn a_transistor_that_starts_off_reaches_the_point_of_ngspice() {
     }
 }
 
+/// A start with `uic`: a title, cards, the model, the nodes compared and points.
+type Cold = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+    &'static [(usize, f64, &'static [f64])],
+);
+
+const COLD: &[Cold] = &[
+    (
+        "outer base overlap",
+        ".ic v(b)=0.5\nq1 c b 0 0 hx",
+        "cbepar=10p fbepar=1 rbx=10",
+        &["v(c)", "v(b)"],
+        &[
+            (
+                0,
+                1.0000000000000002e-12,
+                &[-1.235401647406068e-05, 6.356470458488496e-08],
+            ),
+            (
+                1,
+                2.0000000000000004e-12,
+                &[-4.2543961501189706e-07, 2.5367335211371775e-09],
+            ),
+            (
+                30,
+                4.100000000000001e-09,
+                &[-2.315755061851871e-16, 1.7762376135316968e-09],
+            ),
+            (60, 1e-08, &[-2.315978864859296e-16, 9.90367043986501e-10]),
+        ],
+    ),
+    (
+        "outer collector overlap",
+        ".ic v(b)=0.5 v(c)=1\nq1 c b 0 0 hx",
+        "cbcpar=10p fbcpar=0 rcx=10",
+        &["v(c)", "v(b)"],
+        &[
+            (
+                0,
+                1.0000000000000002e-12,
+                &[-0.24863298479385357, 0.2488557999429224],
+            ),
+            (
+                1,
+                2.0000000000000004e-12,
+                &[-0.2487191777061204, 0.24874386823427164],
+            ),
+            (
+                30,
+                4.100000000000001e-09,
+                &[-0.20285312369080719, 0.20285382440647703],
+            ),
+            (60, 1e-08, &[-0.1512522221249131, 0.15125223481578473]),
+        ],
+    ),
+    (
+        "outer collector junction",
+        ".ic v(b)=0.3 v(c)=1\nq1 c b 0 0 hx",
+        "cjcx0=10p fbcpar=0 rcx=10",
+        &["v(c)", "v(b)"],
+        &[
+            (
+                0,
+                1.0000000000000002e-12,
+                &[-0.14924594089088886, 0.14924968968906902],
+            ),
+            (
+                1,
+                2.0000000000000004e-12,
+                &[-0.1492485593531476, 0.1492351374699964],
+            ),
+            (
+                30,
+                4.100000000000001e-09,
+                &[-0.12639875921048793, 0.12639876102727485],
+            ),
+            (60, 1e-08, &[-0.09838444541688303, 0.09838444561452404]),
+        ],
+    ),
+    (
+        "substrate network",
+        ".ic v(s)=0.5 v(c)=1\nr3 s 0 1k\nq1 c b 0 s hx",
+        "rsu=10 csu=10p cjs0=1p",
+        &["v(c)", "v(b)", "v(s)"],
+        &[
+            (
+                0,
+                1.0000000000000002e-12,
+                &[
+                    -0.4973565013272085,
+                    -5.107285918202662e-05,
+                    0.49742994397600254,
+                ],
+            ),
+            (
+                1,
+                2.0000000000000004e-12,
+                &[
+                    -0.49479159323345445,
+                    -2.0222310395636518e-05,
+                    0.4948320933696205,
+                ],
+            ),
+            (
+                30,
+                4.100000000000001e-09,
+                &[
+                    -0.05612854072269545,
+                    4.1055738745719306e-10,
+                    0.05612854031290952,
+                ],
+            ),
+            (
+                60,
+                1e-08,
+                &[
+                    -0.003290463562122808,
+                    2.8773818434862356e-11,
+                    0.003290463533360831,
+                ],
+            ),
+        ],
+    ),
+    (
+        "base and emitter resistance",
+        ".ic v(b)=0.5 v(e)=0.2\nr3 e 0 1k\nq1 c b e 0 hx",
+        "cbepar=10p fbepar=1 rbx=10 re=5",
+        &["v(c)", "v(b)", "v(e)"],
+        &[
+            (
+                0,
+                1.0000000000000002e-12,
+                &[
+                    -1.430188340971975e-05,
+                    -0.0994903856443804,
+                    0.09950468752790022,
+                ],
+            ),
+            (
+                1,
+                2.0000000000000004e-12,
+                &[
+                    -4.981317081301474e-07,
+                    -0.09949233880739244,
+                    0.09949283693912454,
+                ],
+            ),
+            (
+                30,
+                4.100000000000001e-09,
+                &[
+                    -8.6312323883774e-11,
+                    -0.08114206771985007,
+                    0.08114206780616301,
+                ],
+            ),
+            (
+                60,
+                1e-08,
+                &[
+                    -6.373623977156563e-11,
+                    -0.06050141987297996,
+                    0.06050141993671944,
+                ],
+            ),
+        ],
+    ),
+];
+
+/// The idle transistor keeps its inner base near zero behind a huge resistance.
+/// ngspice takes the step of that base for the outer base-collector current too,
+/// so the transistor does not hold up the iteration. Otherwise the search falls
+/// back to its conductance steps, which end between the states of the latch.
+#[test]
+fn an_idle_transistor_does_not_disturb_a_latch() {
+    let plot = sim("latch beside an idle transistor
+vb b 0 0.5
+vcc 2 0 0.9
+q1 0 b 0 0 idle off
+r3 2 x 2k
+r4 2 y 2k
+q3 x y 0 0 hx
+q4 y x 0 0 hx off
+.model idle npn(level=8 flcomp=2.4 rbi0=1e14 ibcxs=1e-13 ibeis=1e-18 ibcis=1e-18)
+.model hx npn(level=8 flcomp=2.4)
+.op
+.end
+");
+    // ngspice ends within its relative tolerance of 1e-3.
+    for (name, want) in [
+        ("v(x)", 0.055367647523393515),
+        ("v(y)", 0.7589063718039931),
+        ("i(vb)", -2.4856241397150052e-05),
+    ] {
+        let got = signal(&plot, name)[0];
+        assert!((got / want - 1.).abs() < 1e-6, "{name}: {got} {want}");
+    }
+}
+
+/// The private nodes start at zero, and with them the charges that no held
+/// junction sets. The junctions themselves start from the outer nodes.
+#[test]
+fn a_start_with_uic_leaves_the_private_nodes_at_zero() {
+    let mut wrong = Vec::new();
+    for (title, cards, model, nodes, points) in COLD {
+        let plot = sim(&format!(
+            "{title}\nr1 c 0 1k\nr2 b 0 1k\n{cards}\n.model hx npn(level=8 {model})\n\
+             .tran 1n 10n uic\n.end\n"
+        ));
+        if plot.x.len() != 61 {
+            wrong.push(format!("{title}: {} points", plot.x.len()));
+            continue;
+        }
+        for (at, time, values) in *points {
+            if (plot.x[*at] / time - 1.).abs() > 1e-8 {
+                wrong.push(format!("{title}: time {at} {} {time}", plot.x[*at]));
+            }
+            for (node, want) in nodes.iter().zip(*values) {
+                let got = signal(&plot, node)[*at];
+                if (got - want).abs() > 1e-10 {
+                    wrong.push(format!("{title}: {node} {at} {got} {want}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 #[test]
 fn a_start_with_voltages_on_the_card_is_refused() {
     let deck = format!(

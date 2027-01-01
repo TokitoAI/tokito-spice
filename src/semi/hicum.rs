@@ -343,24 +343,6 @@ impl Model {
         }
     }
 
-    /// The local voltages `x` with the outer voltages on the private nodes, for
-    /// a transient that starts with `uic`.
-    pub(super) fn cold_start(&self, x: &[f64]) -> Vec<f64> {
-        let [c, bp, e, b, s] = self.nodes;
-        let mut local = x.to_vec();
-        local
-            .iter_mut()
-            .skip(if self.substrate { 4 } else { 3 })
-            .for_each(|v| *v = 0.);
-        for (node, outer) in [(c, 0), (bp, 1), (b, 1), (e, 2)] {
-            local[node] = x[outer];
-        }
-        if self.substrate {
-            local[s] = x[3];
-        }
-        local
-    }
-
     /// The branch voltages that an operating point starts from.
     pub(super) fn starting(&self, edge: f64) -> Branches {
         Branches {
@@ -388,9 +370,12 @@ impl Model {
             value.v += std::mem::take(&mut value.g[LANE]);
         }
         let present = self.branches(x, false).junctions;
+        let step = |slot: usize| present[slot] - held.junctions[slot];
+        // The outer base-collector current takes the step of the inner junction.
+        let steps = [step(BE), step(BC), step(PE), step(BC), step(SC)];
         for (slot, (current, change)) in tests.iter_mut().enumerate().take(5) {
             *current += gmin * held.junctions[slot];
-            *change += gmin * (present[slot] - held.junctions[slot]);
+            *change += gmin * steps[slot];
         }
         self.shunt(&local, &mut out, gmin);
         (out, tests)
@@ -730,7 +715,9 @@ impl Model {
         let ipe = emitter_current(pe, m * get("ibeps"), p("mbep", 1.), false);
         let ipe_total = ipe + emitter_current(pe, m * get("ireps"), p("mrep", 2.), true);
         let ibc = collector_current(bc, a * p("ibcis", 1e-16), p("mbci", 1.), zeta);
-        let ipc = collector_current(pc, m * get("ibcxs"), p("mbcx", 1.), p("zetacx", 1.));
+        let outer_current =
+            |u: D| collector_current(u, m * get("ibcxs"), p("mbcx", 1.), p("zetacx", 1.));
+        let ipc = outer_current(pc);
         let field = bc_j.built - bc;
         let mut avalanche = D::c(0.);
         if get("favl") > 0. && cbc.v > 0. && field.v > 0. && get("qavl") > 0. {
@@ -1009,14 +996,17 @@ impl Model {
         if bias.is_none() {
             return (out, Vec::new());
         }
-        // The prediction of the outer base-collector current takes the step of
-        // the inner junction, and the delayed transfer current is left out.
+        // As in HICUMconvTest, the prediction of the outer base-collector current
+        // takes the step of the inner junction. The stamp keeps its own step.
+        let mut crossed = pc;
+        crossed.g[LANE] = bc.g[LANE];
+        // The delayed transfer current is left out.
         let moving = if self.nqs.is_some() { -rev } else { transfer };
         let mut tests: Vec<_> = [
-            ibe_total - tunnels[0],
+            ibe_total + tunnels[0],
             ibc - avalanche,
-            ipe_total - tunnels[1],
-            ipc,
+            ipe_total + tunnels[1],
+            outer_current(crossed),
             below[1],
             moving,
             below[0],

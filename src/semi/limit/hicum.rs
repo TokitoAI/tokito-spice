@@ -27,8 +27,9 @@ pub(super) fn covers(m: &Model) -> bool {
 }
 
 /// The local voltages that a transient with `uic` starts from. The private
-/// nodes take the voltages of the outer nodes. Initial voltages on the card
-/// are not covered.
+/// nodes stay at zero, as in ngspice: only the held branches read the outer
+/// nodes instead, in [`Model::branches`]. Initial voltages on the card are not
+/// covered.
 pub(super) fn initial(d: &Device, x: &[f64], temp: f64, tnom: f64) -> Option<Vec<f64>> {
     let mut scratch = crate::semi::Scratch::default();
     let core = resolved(d, temp, tnom, &mut scratch).ok()?;
@@ -37,7 +38,7 @@ pub(super) fn initial(d: &Device, x: &[f64], temp: f64, tnom: f64) -> Option<Vec
     if d.nodes.len() != core.n() || !covers(m) || given {
         return None;
     }
-    Some(m.cold_start(&d.local(x)))
+    Some(d.local(x))
 }
 
 /// The branches at `new`, limited against `old`. The thermal and critical
