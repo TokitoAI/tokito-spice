@@ -58,6 +58,29 @@ fn hfet_level_five_limits_the_channel_with_separate_capacitive_contacts() {
                 2.01625e-9,
                 [-0.196_147_654_890_754_6, 3.005_767_472_102_128],
             ),
+            (
+                31,
+                2.01734375e-9,
+                [-0.122_109_199_272_492_8, 3.006_158_508_912_706],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn hfet_level_five_limits_with_default_gate_leakage() {
+    let model = HFET1.replace(" ggr=0", "");
+    check_switching(
+        &switching_deck(&model, "3", "", TRAN),
+        276,
+        1e-6,
+        &[
+            (27, 2e-9, [-1.498_109_562_200_610, 2.998_718_635_491_230]),
+            (
+                31,
+                2.01734375e-9,
+                [-0.121_953_035_775_027_4, 3.004_938_915_568_511],
+            ),
         ],
     );
 }

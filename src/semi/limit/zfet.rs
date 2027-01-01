@@ -162,7 +162,10 @@ pub(super) fn stamp(
                 for (contact, (pin, sign)) in contacts.into_iter().zip(signs(row)).enumerate() {
                     let c = sign * caps[contact];
                     charge.g[pin] += c;
-                    point.slope[k][2 + contact] += limits.rate * c / m.mult;
+                    // HFET1 uses the contact-voltage deltas only in cghat.
+                    if k == 1 {
+                        point.slope[k][2 + contact] += limits.rate * c / m.mult;
+                    }
                 }
             }
             for (branch, pin) in [source, drain].into_iter().enumerate() {
