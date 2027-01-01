@@ -439,8 +439,14 @@ impl ReadPlan {
         Ok(())
     }
 }
+#[derive(Default)]
+struct DcContinuation {
+    order: Option<sparse::Order<f64>>,
+    sweep: Option<system::DcSweep>,
+}
+
 fn sample(
-    order: Option<&mut sparse::Order<f64>>,
+    continuation: &mut DcContinuation,
     plan: &mut ReadPlan,
     c: &Circuit,
     p: &mut Plot,
@@ -451,10 +457,25 @@ fn sample(
     // A sweep follows the solution branch from its preceding accepted point.
     // Restore the complete DC convergence procedure if continuation fails.
     let state = if let Some(seed) = previous {
-        system::dc_continuation(c, seed, b, order).or_else(|_| {
+        system::dc_sweep_continuation(
+            c,
+            seed,
+            b,
+            continuation.order.as_mut(),
+            continuation.sweep.as_mut(),
+        )
+        .or_else(|_| {
             b.tick(1)?;
             solve(c, b)
         })?
+    } else if let Some(state) = continuation
+        .sweep
+        .as_mut()
+        .map(|fast| fast.zero_bias(c, b))
+        .transpose()?
+        .flatten()
+    {
+        state
     } else {
         solve(c, b)?
     };
@@ -479,7 +500,15 @@ pub(crate) fn operating(
         ReadPlan::default().record(&w, &mut p, 0., &x, || currents(&w, &x))?;
         b.output(p.traces.len() + 1)?;
     } else {
-        let state = sample(None, &mut ReadPlan::default(), c, &mut p, 0., None, b)?;
+        let state = sample(
+            &mut DcContinuation::default(),
+            &mut ReadPlan::default(),
+            c,
+            &mut p,
+            0.,
+            None,
+            b,
+        )?;
         semi::vdmos::Soa::default().check(c, &state, report)?;
     }
     Ok(p)
@@ -764,12 +793,17 @@ pub(crate) fn dc(
         if let (Some(o), Some(v)) = (&outer, setting) {
             o.set(&mut c, v, b, binding)?;
         }
+        let sweep = matches!(inner.name.as_bytes().first(), Some(b'v' | b'i'))
+            .then(|| system::DcSweep::new(&c, b))
+            .transpose()?
+            .flatten();
         let mut previous = None;
-        let mut order = if !b.limits.bounded() && inner.name != "temp" && sparse::selected(&c) {
+        let order = if !b.limits.bounded() && inner.name != "temp" && sparse::selected(&c) {
             sparse::Order::new()
         } else {
             None
         };
+        let mut continuation = DcContinuation { order, sweep };
         let mut plan = ReadPlan::default();
         let mut count = 0;
         for point in inner.points() {
@@ -791,7 +825,7 @@ pub(crate) fn dc(
                 plan = ReadPlan::default();
             }
             let state = sample(
-                order.as_mut(),
+                &mut continuation,
                 &mut plan,
                 &c,
                 &mut p,
