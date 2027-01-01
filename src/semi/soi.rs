@@ -2115,8 +2115,13 @@ impl<'a, const N: usize> Bias<'a, N> {
         }
         let ln = self.get("ln", 2e-6);
         let beta = (-0.5 * (self.l / ln).powi(2)).exp();
-        // ngspice drops the neutral-body recombination of a device this short.
-        let lost = if 1. - beta < 1e-2 { 0. } else { 1. - beta };
+        // BSIM3SOI-PD cuts off small neutral-body recombination terms.
+        let lost = 1. - beta;
+        let lost = if self.mode == Film::Partial && lost < 1e-2 {
+            0.
+        } else {
+            lost
+        };
         let ratio = self.get("lbjt0", 2e-7) * (1. / self.l + 1. / ln);
         let injection = bjt * ratio.powf(self.get("nbjt", 1.));
         // Excess carriers stored in the parasitic bipolar junctions.
@@ -2613,6 +2618,27 @@ mod tests {
     }
 
     // Reference samples from ngspice 47 batch raw files.
+    #[test]
+    fn short_channel_neutral_body_recombination() {
+        for (level, body_pins, expected) in [(57, "b 0 b", 0.), (10, "b", -7.636143961476786e-10)] {
+            let deck = format!(
+                "Short-channel SOI body recombination
+.options reltol=1e-9 abstol=1e-18 vntol=1e-12 gmin=1e-20
+vd d 0 0.1
+vb b 0 0.6
+m1 d 0 0 0 {body_pins} m w=4u l=100n
+.model m nmos(level={level} tox=5n tsi=60n tbox=120n isbjt=1e-4 isdif=0 isrec=0 istun=0)
+.op
+.end"
+            );
+            let current = sample(&deck, "i(vb)", 0);
+            assert!(
+                (current - expected).abs() < 1e-16,
+                "level {level}, body current {current:e}, expected {expected:e}"
+            );
+        }
+    }
+
     #[test]
     fn cold_intrinsic_resistance_cannot_boost_bsim4soi_current() {
         let deck = "Cold channel resistance
