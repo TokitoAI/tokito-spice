@@ -412,7 +412,7 @@ fn diode_reverse_dc_uses_one_gmin_behind_series_resistance() {
         &body,
         "v(diode)",
         &[
-            -2.492_433_780_403_570,
+            -2.492_433_780_403_57,
             -2.242_433_786_858_508,
             -1.992_433_819_013_187,
             -1.742_433_875_775_091,
@@ -436,7 +436,7 @@ fn diode_forward_dc_scales_current_by_area_and_m() {
             -1.002_337_113_586_993e-7,
             -2.114_009_793_607_874e-7,
             -8.447_690_496_016_236e-7,
-            -2.639_409_212_612_520e-5,
+            -2.639_409_212_612_52e-5,
             -1.187_539_543_397_453e-3,
         ],
     );
@@ -469,7 +469,7 @@ fn diode_transient_starts_at_the_reverse_operating_point() {
     let trace = plot.traces.iter().find(|t| t.name == "v(diode)").unwrap();
     let initial = trace.values[0];
     assert!(
-        (initial + 2.492_433_780_404_300).abs() < 1e-6,
+        (initial + 2.492_433_780_404_3).abs() < 1e-6,
         "initial diode voltage {initial}"
     );
     assert!(trace.values.iter().all(|v| (v - initial).abs() < 1e-6));
