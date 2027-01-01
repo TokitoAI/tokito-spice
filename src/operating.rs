@@ -79,6 +79,7 @@ fn limits(c: &Circuit, phase: Phase) -> Limits {
     let rules = Rules::of(c);
     Limits {
         phase,
+        hfet_ratio: 0.,
         held: vec![Held::default(); c.devices.len()],
         tolerance: (rules.rel, rules.abs),
         rate: 0.,
@@ -276,7 +277,7 @@ impl Follow {
     pub(super) fn step(
         &mut self,
         c: &Circuit,
-        phase: Phase,
+        (phase, hfet_ratio): (Phase, f64),
         rate: f64,
         history: &[f64],
         charges: Vec<f64>,
@@ -287,6 +288,7 @@ impl Follow {
         self.limits.rate = rate;
         self.limits.history = charges;
         self.limits.phase = phase;
+        self.limits.hfet_ratio = hfet_ratio;
         let limit = limit.max(ITERATIONS);
         for count in 1..=limit + 1 {
             count!("newton");

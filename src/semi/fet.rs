@@ -152,6 +152,21 @@ pub(super) struct Fet {
     isat: f64,
 }
 impl Fet {
+    pub(super) fn iteration(&self) -> Option<super::limit::zfet::Channel> {
+        if self.model != Model::Mes {
+            return None;
+        }
+        let vt = KOQ * REFTEMP;
+        Some(super::limit::zfet::Channel {
+            nodes: [self.dp, self.gp, self.sp],
+            ty: self.ty,
+            mult: self.mult,
+            threshold: self.p.or("vto", -2.),
+            junction: Some((vt, super::limit::critical(vt, self.isat))),
+            contacts: None,
+        })
+    }
+
     pub(super) fn signal_nodes(&self) -> [(usize, &'static str); 5] {
         [
             (self.dp, "drain"),
@@ -209,6 +224,7 @@ pub(super) fn build(
     } else {
         &[
             ("area", &[]),
+            ("off", &[]),
             ("m", &[]),
             ("temp", &[]),
             ("dtemp", &[]),
@@ -300,7 +316,7 @@ pub(super) fn build(
     });
     let fet = Fet {
         history: d.meyer_state.as_deref().copied(),
-        gmin: d.gmin,
+        gmin: d.gmin / mult,
         model,
         p,
         ty: if n || mesa { 1. } else { -1. },

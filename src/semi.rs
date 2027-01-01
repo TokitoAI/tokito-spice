@@ -750,12 +750,7 @@ impl Core {
             };
             match &self.kind {
                 Kind::Dio(_) => pair(if self.ni > 0 { 2 } else { 0 }, 1),
-                Kind::Hicum(m) => {
-                    let [c, bp, e, b, s] = m.nodes;
-                    for (i, j) in [(b, e), (b, c), (bp, e), (bp, c), (s, c)] {
-                        pair(i, j);
-                    }
-                }
+                Kind::Hicum(m) => m.shunt(v, out, m.junction_gmin(self.gmin)),
                 Kind::Bjt(m) => {
                     pair(m.bi, m.ci);
                     pair(m.bi, m.ei);

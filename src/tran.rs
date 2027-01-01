@@ -854,7 +854,14 @@ fn integrate_with_listing(
                 } else {
                     semi::limit::Phase::Predict(delta / delta_old[1])
                 };
-                f.step(&w, phase, ag[0], &hist, tested_hist.clone(), budget)
+                f.step(
+                    &w,
+                    (phase, delta / delta_old[2]),
+                    ag[0],
+                    &hist,
+                    tested_hist.clone(),
+                    budget,
+                )
             } else {
                 system::transient_newton(
                     &w,
