@@ -134,6 +134,14 @@ in this check. With `rs=13`, the DC sensitivity to the diode's `rs` differed.
 Tokito reported about `-1e-4 V/ohm`, while ngspice reported zero for that
 partial in the reference run.
 
+For AC sensitivity to `rs`, the direct contact derivative uses the forward
+and adjoint currents through the intrinsic junction admittance. A finite
+difference accounts for the bias shift. In a separate reverse-bias check
+with a 1 µA AC drive and unit contact scaling, the expected derivative has
+magnitude `1e-6 V/ohm` and phase 180°. The probe reported `1e-6 V/ohm` at
+`rs=0` and `9.9998873e-7 V/ohm` at `rs=13`, both at 180°. The underlying
+AC solve remains ill-conditioned in the nonzero-resistance reverse-bias case.
+
 Run the diode and compensated AC regressions offline from the repository root.
 
 ```sh
@@ -146,6 +154,12 @@ source-current sensitivity, AC and transient startup, and the effects of
 `area`, fractional `m` and explicit `m=0`. The AC regression checks magnitude
 and phase against the closed-form response of a series resistor chain with
 an end capacitor, with and without explicit pivot options.
+
+The `dc_speed` AC sensitivity regressions check magnitude and phase at
+`rs=0` and `rs=13` in both limit modes. They cover reverse current bias,
+area, multiplier and temperature scaling, AC source phase, and forward bias
+with depletion capacitance and diffusion charge. The recorded AC sensitivity
+test run passed 979 tests across 27 targets.
 
 ### HiSIM2 cutoff AC diagnostics
 
@@ -232,6 +246,28 @@ The strict waveform comparison failed on 57 of 60 common FD transient
 signals and 161 of 165 common PD transient signals. All 165 common PD DC
 signals passed. The PD DC and transient plots each had 19 reference-only
 diagnostic vectors.
+
+After a failed Newton solve, transient retry restores the last accepted
+solution if machine epsilon times the magnitude of any failed iterate value
+exceeds `reltol` times the magnitude of the corresponding accepted value plus
+`vntol` for a voltage or `abstol` for a current. Smaller iterates are retained.
+
+In separate ngspice 47 diagnostics, the 41-stage PD ring run to 0.6 ns
+matched all 25 accepted points with a worst sampled voltage difference of
+`2.4e-12 V`. The 51-stage PD ring run to 3 ns matched all 142 accepted points
+with a worst voltage difference of `5.3e-9 V`. The 10 ns run still differed
+in accepted point count (1,043 for ngspice and 1,056 for Tokito). In the
+31-stage PD ring run to 3 ns, ngspice rejected a step that Tokito accepted
+after 79 iterations. Roundoff grew within that solve, before retry could act.
+
+The offline regression uses the 41-stage ring to check accepted and rejected
+point counts, accepted times and four sampled voltages against stored
+ngspice 47 values. The recorded retry checks passed the full Rust test suite,
+Clippy with `-D warnings` and formatting.
+
+```sh
+cargo test --offline --test soi_iteration step_after_a_divergent_solve_keeps_the_accepted_bias
+```
 
 ### Larger-deck checks
 

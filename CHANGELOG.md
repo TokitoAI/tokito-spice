@@ -21,6 +21,8 @@
 - Apply one junction `gmin` per active standalone diode. Physical current,
   series conductance and charge retain their multiplier scaling. An explicit
   `m=0` disables the instance.
+- Calculate AC sensitivity to standalone-diode `rs` from the intrinsic
+  junction currents, including at `rs=0`, and account for the change in bias.
 - Check BJT startup convergence per transistor copy and exclude substrate
   current from the collector or base convergence test it enters.
 - Evaluate derivatives only for the active pins of eligible unheated,
@@ -33,6 +35,9 @@
 - Reuse verified stamp sequences and sparse solve order for eligible
   unbounded transient Newton solves, with ordinary stamping and
   factorization as fallbacks when replay cannot be used.
+- Retry a failed transient Newton solve from the last accepted state when
+  roundoff in the failed iterate exceeds the voltage or current convergence
+  tolerance at that state.
 - Resolve saved internal-node voltages once and preserve exact SOI model
   parameter names in coefficient lookup.
 - Record the completed stock bounded comparison against ngspice 47 at
