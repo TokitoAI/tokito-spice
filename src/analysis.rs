@@ -343,7 +343,14 @@ impl ReadPlan {
                 Read::Field(i)
             } else if let Some(pair) = name.strip_prefix("v(").and_then(|s| s.strip_suffix(')')) {
                 let (a, b) = pair.split_once(',').unwrap_or((pair, "0"));
-                if pair.contains('#') {
+                let diagnostic = |name: &str| {
+                    name.trim().rsplit_once('#').is_some_and(|(id, key)| {
+                        devices.get(id).is_some_and(|&i| {
+                            semi::MosPoint::debug_fields(&c.devices[i]).contains(&key)
+                        })
+                    })
+                };
+                if diagnostic(a) || diagnostic(b) {
                     Read::Debug(a.trim().into(), b.trim().into())
                 } else {
                     Read::Difference(node(a.trim())?, node(b.trim())?)
@@ -910,6 +917,28 @@ mod read_tests {
         assert_eq!(plot.traces[0].values, [-2.5, -3.]);
         assert_eq!(plot.traces[1].values, [1., 2.]);
         assert_eq!(plot.traces[0].unit, "V");
+    }
+
+    #[test]
+    fn hash_named_nodes_bind_as_voltage_differences() {
+        let mut c = Circuit {
+            nodes: vec!["0".into(), "m1#body".into(), "m1#source".into()],
+            save: vec!["v(m1#body,m1#source)".into(), "v(m1#source)".into()],
+            ..Default::default()
+        };
+        c.readbacks.insert(1, (2, -0.5));
+        let mut plan = ReadPlan::default();
+        let mut plot = Plot::default();
+        plan.record(&c, &mut plot, 0., &[0., 4., 1.], || {
+            Err("unexpected current extraction".into())
+        })
+        .unwrap();
+        assert!(plan
+            .reads
+            .iter()
+            .all(|read| matches!(read, Read::Difference(..))));
+        assert_eq!(plot.traces[0].values, [-2.5]);
+        assert_eq!(plot.traces[1].values, [1.]);
     }
 
     #[test]

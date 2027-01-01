@@ -109,41 +109,77 @@ impl Bottom {
     }
 }
 
-// Model lookup is on the inner path of every channel evaluation. Use
-// compact slots with full string equality on collisions. At least one
-// slot stays empty, even for a model with no explicit parameters.
-struct Coefficients(Box<[Option<(String, f64)>]>);
+/// A nonzero number for a parameter name of at most 12 lowercase letters and
+/// digits, different for different names. Inlining lets literal names be packed at
+/// compile time.
+#[inline(always)]
+fn packed(key: &str) -> Option<u64> {
+    let key = key.as_bytes();
+    if key.is_empty() || key.len() > 12 {
+        return None;
+    }
+    let (mut all, mut i) = (0, 0);
+    while i < key.len() {
+        let digit = match key[i] {
+            byte @ b'0'..=b'9' => byte - b'0' + 1,
+            byte @ b'a'..=b'z' => byte - b'a' + 11,
+            _ => return None,
+        };
+        all = 37 * all + digit as u64;
+        i += 1;
+    }
+    Some(all)
+}
+
+// Model lookup is on the inner path of every channel evaluation. Compact
+// slots hold the name itself instead of a pointer to it. At least half of
+// them stay empty, where the name is zero.
+struct Coefficients {
+    slots: Box<[(u64, f64)]>,
+    other: Params,
+}
 impl Coefficients {
-    #[inline]
-    fn slot(k: &str, mask: usize) -> usize {
-        let h = k.bytes().fold(0_u32, |v, byte| {
-            v.wrapping_mul(31).wrapping_add(byte as u32)
-        });
-        h as usize & mask
+    #[inline(always)]
+    fn slot(key: u64, mask: usize) -> usize {
+        (key.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40) as usize & mask
     }
     fn new(params: Params) -> Self {
         let size = (2 * params.len() + 1).next_power_of_two();
-        let mut slots = vec![None; size];
+        let mut slots = vec![(0, 0.); size];
+        let mut other = Params::new();
         for (key, value) in params {
-            let mut i = Self::slot(&key, size - 1);
-            while slots[i].is_some() {
+            let Some(name) = packed(&key) else {
+                other.insert(key, value);
+                continue;
+            };
+            let mut i = Self::slot(name, size - 1);
+            while slots[i].0 != 0 {
                 i = (i + 1) & (size - 1);
             }
-            slots[i] = Some((key, value));
+            slots[i] = (name, value);
         }
-        Self(slots.into_boxed_slice())
+        Self {
+            slots: slots.into_boxed_slice(),
+            other,
+        }
     }
-    #[inline]
+    #[inline(always)]
     fn read(&self, key: &str, default: f64) -> f64 {
-        let mask = self.0.len() - 1;
+        let Some(key) = packed(key) else {
+            return self.other.get(key).copied().unwrap_or(default);
+        };
+        let mask = self.slots.len() - 1;
         let mut i = Self::slot(key, mask);
-        while let Some((name, value)) = &self.0[i] {
+        loop {
+            let (name, value) = self.slots[i];
             if name == key {
-                return *value;
+                return value;
+            }
+            if name == 0 {
+                return default;
             }
             i = (i + 1) & mask;
         }
-        default
     }
 }
 pub(super) struct Soi {
@@ -190,6 +226,21 @@ pub(super) struct Soi {
     mobility: f64,
     vsat: f64,
     rds: f64,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Iteration {
+    pub(super) sign: f64,
+    /// Physical gate-source voltage of the first load. ngspice adds
+    /// `type * 0.1` to the signed threshold and `type` maps the sum back to
+    /// node voltages, so a PMOS with a negative threshold also starts positive.
+    pub(super) gate: f64,
+    /// Pin whose voltage against the source is limited as `vbs`. It is the
+    /// unconnected body of a fully depleted device, which carries no current
+    /// but still delays convergence.
+    pub(super) film: Option<usize>,
+    /// Whether the instance flag `off` has an effect. `B3SOIFDsetup` clears it.
+    pub(super) sleeps: bool,
 }
 
 const BIN: &str = "nch nsub k1 k2 k1w1 k1w2 k3 k3b w0 nlx lpe0 lpeb vth0 dvt0 dvt1 dvt2 dvt0w dvt1w
@@ -350,7 +401,8 @@ pub(super) fn build(
                     || matches!(
                         k.as_str(),
                         "l" | "w" | "m" | "off" | "nrd" | "nrs" | "bjtoff" | "$noise" | "delvto"
-                    )),
+                    )
+                    || matches!(k.as_str(), "icvds" | "icvgs" | "icvbs")),
             || format!("{label}: unsupported SOI instance parameter {k}"),
         )?;
     }
@@ -725,6 +777,14 @@ pub(super) fn build(
         vsat,
         rds,
     };
+    if dev.iteration().is_none() {
+        if let Some(key) = ["icvds", "icvgs", "icvbs"]
+            .into_iter()
+            .find(|k| d.params.contains_key(*k))
+        {
+            return Err(format!("{label}: unsupported SOI instance parameter {key}"));
+        }
+    }
     Ok(Core {
         nt,
         ni: owner.len() - nt,
@@ -843,6 +903,20 @@ impl Soi {
             );
         }
     }
+    pub(super) fn iteration(&self) -> Option<Iteration> {
+        (matches!(self.mode, Film::Full | Film::Partial)
+            && self.heating.is_none()
+            && self.contact.is_none()
+            && self.drain == 0
+            && self.source == 2)
+            .then_some(Iteration {
+                sign: self.sign,
+                gate: 0.1 + self.vt0,
+                film: self.body.or(self.film_return),
+                sleeps: self.mode == Film::Partial,
+            })
+    }
+
     // B3SOIPDtrunc estimates the local error from the independent body,
     // gate and drain charges. Source charge follows from charge conservation.
     pub(super) fn truncation_pins(&self) -> Option<[usize; 3]> {
@@ -855,9 +929,11 @@ impl Soi {
     fn edge_width(&self, pin: usize, width: f64) -> f64 {
         width / self.segments + self.extra_edge[usize::from(pin == self.drain)]
     }
+    #[inline(always)]
     fn get(&self, k: &str, x: f64) -> f64 {
         self.p.read(k, x)
     }
+    #[inline(always)]
     fn z(&self, k: &str) -> f64 {
         self.get(k, 0.)
     }
@@ -2039,6 +2115,13 @@ impl<'a, const N: usize> Bias<'a, N> {
         }
         let ln = self.get("ln", 2e-6);
         let beta = (-0.5 * (self.l / ln).powi(2)).exp();
+        // BSIM3SOI-PD cuts off small neutral-body recombination terms.
+        let lost = 1. - beta;
+        let lost = if self.mode == Film::Partial && lost < 1e-2 {
+            0.
+        } else {
+            lost
+        };
         let ratio = self.get("lbjt0", 2e-7) * (1. / self.l + 1. / ln);
         let injection = bjt * ratio.powf(self.get("nbjt", 1.));
         // Excess carriers stored in the parasitic bipolar junctions.
@@ -2071,7 +2154,7 @@ impl<'a, const N: usize> Bias<'a, N> {
             let reverse =
                 |limit: f64, n: D<N>| (-v * limit / (0.026 * n * (limit - v).maxf(1e-3))).lexp();
             let scale = self.edge_width(pin, self.w) * self.segments / self.w;
-            (1. - beta) * injection * (exp - 1.) / (1. + if pin == so { hs } else { hd }).sqrt()
+            lost * injection * (exp - 1.) / (1. + if pin == so { hs } else { hd }).sqrt()
                 + scale
                     * (diff * (exp - 1.)
                         + rec
@@ -2444,6 +2527,51 @@ mod tests {
     use std::sync::atomic::AtomicBool;
 
     #[test]
+    fn coefficients_preserve_exact_names_and_value_bits() {
+        use super::{packed, Coefficients, Params};
+
+        let names = [
+            "a",
+            "0a",
+            "a0",
+            "z",
+            "zzzzzzzzzzzz",
+            "",
+            "vth_0",
+            "VTH0",
+            "é",
+            "zzzzzzzzzzzzz",
+        ];
+        let mut params = Params::new();
+        for (i, name) in names.into_iter().enumerate() {
+            params.insert(
+                name.into(),
+                f64::from_bits(0x7ff8_0000_0000_0000 | i as u64),
+            );
+        }
+        let size = (2 * params.len() + 1).next_power_of_two();
+        let slot = Coefficients::slot(packed("a").unwrap(), size - 1);
+        let colliding_name = (0..1000)
+            .map(|i| format!("k{i}"))
+            .find(|name| Coefficients::slot(packed(name).unwrap(), size - 1) == slot)
+            .unwrap();
+        params.insert(colliding_name, -0.);
+
+        let coefficients = Coefficients::new(params.clone());
+        for (name, value) in params.iter() {
+            assert_eq!(
+                coefficients.read(name, 1.).to_bits(),
+                value.to_bits(),
+                "{name}"
+            );
+        }
+        for absent in ["vth0", "z0", "é0", "zzzzzzzzzzzzzz"] {
+            assert_eq!(coefficients.read(absent, -1.), -1.);
+        }
+        assert_eq!(Coefficients::new(Params::new()).read("a", -1.), -1.);
+    }
+
+    #[test]
     fn five_pin_evaluation_preserves_channel_derivatives() {
         let c = crate::parse::parse(
             &[
@@ -2490,6 +2618,27 @@ mod tests {
     }
 
     // Reference samples from ngspice 47 batch raw files.
+    #[test]
+    fn short_channel_neutral_body_recombination() {
+        for (level, body_pins, expected) in [(57, "b 0 b", 0.), (10, "b", -7.636143961476786e-10)] {
+            let deck = format!(
+                "Short-channel SOI body recombination
+.options reltol=1e-9 abstol=1e-18 vntol=1e-12 gmin=1e-20
+vd d 0 0.1
+vb b 0 0.6
+m1 d 0 0 0 {body_pins} m w=4u l=100n
+.model m nmos(level={level} tox=5n tsi=60n tbox=120n isbjt=1e-4 isdif=0 isrec=0 istun=0)
+.op
+.end"
+            );
+            let current = sample(&deck, "i(vb)", 0);
+            assert!(
+                (current - expected).abs() < 1e-16,
+                "level {level}, body current {current:e}, expected {expected:e}"
+            );
+        }
+    }
+
     #[test]
     fn cold_intrinsic_resistance_cannot_boost_bsim4soi_current() {
         let deck = "Cold channel resistance

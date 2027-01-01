@@ -130,6 +130,45 @@ passed both reference signals for PD `RampVg2.cir` at the existing tolerances.
 The stock bounded comparison recorded `PASS_PARTIAL` because the probe output
 lacked one vector under its reference name.
 
+### BSIM3 SOI iteration and ring oscillator diagnostics
+
+Eligible unheated BSIM3 SOI FD and PD devices with no resistive body contact
+or internal drain or source series nodes use device-local voltage limiting.
+Startup uses the signed threshold and supports instance `icvgs`, `icvds`
+and `icvbs`. The `off` flag affects PD startup, while FD ignores it.
+Transient prediction and retries use accepted device history, including the
+floating film bias. DD, BSIM4SOI and other supported devices outside this
+scope use general iteration. Instance IC parameters remain unsupported
+outside the eligible SOI path. The small neutral-body recombination cutoff
+applies only to BSIM3 SOI PD. BSIM4SOI retains the term.
+
+Eligible unbounded sparse transient Newton solves reuse a verified stamp
+sequence and can replay the sparse solve order with current coefficients.
+A changed stamp sequence falls back to ordinary stamping. If sparse solve
+replay is declined, the solver uses ordinary sparse factorization. Bounded
+runs use ordinary stamping and retain their entry limits. SOI model
+coefficient lookup preserves exact parameter names. Saved voltages for
+internal nodes containing `#` resolve once, while recognized device
+diagnostic fields still use diagnostic reads.
+
+Separate unbounded diagnostics ran the FD and PD `ring51.cir` transients to
+50 ns with an extended wall-time allowance outside the stock bounded
+harness and its 30-second limit. These measurements used an earlier probe
+from this change, before the recombination cutoff was restricted to PD.
+The probe took 24.32 s for FD and 104.34 s for PD, including the PD DC sweep.
+The timing diagnostic linearly interpolates only rising crossings of 1 V
+on `v(out25)` in both decks. Periods are intervals between those crossings.
+
+| Deck | Rising crossings (ngspice / Tokito) | Last three periods, ngspice (ns) | Last three periods, Tokito (ns) |
+| --- | ---: | --- | --- |
+| FD | 22 / 22 | 2.2538, 2.2531, 2.2456 | 2.2433, 2.2357, 2.2406 |
+| PD | 30 / 30 | 1.6236, 1.6323, 1.6294 | 1.6275, 1.6366, 1.6347 |
+
+The strict waveform comparison failed on 57 of 60 common FD transient
+signals and 161 of 165 common PD transient signals. All 165 common PD DC
+signals passed. The PD DC and transient plots each had 19 reference-only
+diagnostic vectors.
+
 ### Larger-deck checks
 
 The larger-deck checks used the harness at `83dd242` and a probe built from

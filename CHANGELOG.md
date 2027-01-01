@@ -18,6 +18,16 @@
   current from the collector or base convergence test it enters.
 - Evaluate derivatives only for the active pins of eligible unheated,
   fully depleted BSIM3 SOI devices.
+- Add device-local voltage limiting, startup biases and accepted-history
+  prediction for eligible unheated BSIM3 SOI FD and PD devices. Other
+  supported SOI configurations use general iteration. Apply the small
+  neutral-body recombination cutoff only to BSIM3 SOI PD and retain the term
+  in BSIM4SOI.
+- Reuse verified stamp sequences and sparse solve order for eligible
+  unbounded transient Newton solves, with ordinary stamping and
+  factorization as fallbacks when replay cannot be used.
+- Resolve saved internal-node voltages once and preserve exact SOI model
+  parameter names in coefficient lookup.
 - Record the completed stock bounded comparison against ngspice 47 at
   `7cf6390`. All 13,867 full matches from `17cfde2` held across 14,204 eligible
   cases. A serial baseline rerun reproduced all seven outcome changes.

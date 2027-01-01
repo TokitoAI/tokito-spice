@@ -193,17 +193,26 @@ impl Rules {
 fn solution(
     c: &Circuit,
     x: &[f64],
-    mut y: system::Load,
+    y: &mut system::Load,
     rate: f64,
     budget: &mut Budget<'_>,
+    mut order: Option<&mut sparse::Order<f64>>,
 ) -> Result<Vec<f64>, String> {
     timed!("solution");
     #[cfg(feature = "profile")]
     crate::profile::residual(&y.f);
-    let rhs = y.f.iter().map(|f| -f).collect();
+    let rhs: Vec<_> = y.f.iter().map(|f| -f).collect();
     let delta = if let Some(m) = &y.sparse {
-        let pivot = sparse::Pivot::from_circuit(c);
-        sparse::solve(m.newton_rows(rate, budget)?, rhs, budget, pivot)?
+        match m.replay(|g, c| g + rate * c, &rhs, budget, order.as_deref_mut())? {
+            Some(delta) => delta,
+            None => sparse::Fill::new(budget.limits).finish(
+                m.newton_rows(rate, budget)?,
+                rhs,
+                budget,
+                sparse::Pivot::from_circuit(c),
+                order,
+            )?,
+        }
     } else {
         let mut pencil = y.jac.take().ok_or("Missing Jacobian")?;
         for (g, c) in pencil.g.iter_mut().zip(&pencil.c) {
@@ -225,6 +234,7 @@ pub(super) struct Follow {
     /// The last iterate, also of a step that was rejected.
     x: Vec<f64>,
     limits: Limits,
+    stamps: Option<sparse::Stamps>,
 }
 
 impl Follow {
@@ -242,11 +252,17 @@ impl Follow {
         let mut follow = Self {
             x: x.to_vec(),
             limits: limits(c, Phase::Resume),
+            stamps: None,
         };
         for v in c.mixed.probes(c, x)? {
             follow.limits.inputs.push(Input::at(v));
         }
-        load_limited(c, x, sparse::selected(c), &mut follow.limits)?;
+        load_limited(
+            c,
+            x,
+            sparse::selected(c).then(|| system::stamps(c)),
+            &mut follow.limits,
+        )?;
         // Both of the last points are the start.
         follow.accept(c, x);
         follow.accept(c, x);
@@ -279,11 +295,15 @@ impl Follow {
         c: &Circuit,
         (phase, hfet_ratio): (Phase, f64),
         rate: f64,
-        history: &[f64],
-        charges: Vec<f64>,
+        (history, charges): (&[f64], Vec<f64>),
         budget: &mut Budget<'_>,
+        mut order: Option<&mut sparse::Order<f64>>,
     ) -> Result<Vec<f64>, String> {
         let rules = Rules::of(c);
+        // Bounded transient solves retain the cold accounting and stamp limits.
+        if c.limits.bounded() || budget.limits.bounded() {
+            order = None;
+        }
         let limit = c.options.get("itl4").copied().unwrap_or(10.) as usize;
         self.limits.rate = rate;
         self.limits.history = charges;
@@ -293,11 +313,24 @@ impl Follow {
         for count in 1..=limit + 1 {
             count!("newton");
             budget.iteration(rules.work)?;
-            let mut y = load_limited(c, &self.x, rules.sparse, &mut self.limits)?;
+            let mut stamps = rules
+                .sparse
+                .then(|| self.stamps.take().unwrap_or_else(|| system::stamps(c)));
+            if order.is_some() {
+                stamps = stamps.map(|m| m.restamp(budget)).transpose()?;
+            }
+            let mut y = load_limited(c, &self.x, stamps, &mut self.limits)?;
+            if let Some(m) = y.sparse.as_mut().filter(|_| order.is_some()) {
+                m.finish_stamps(budget)?;
+            }
             for ((f, q), h) in y.f.iter_mut().zip(&y.q).zip(history) {
                 *f += rate * q + h;
             }
-            let next = solution(c, &self.x, y, rate, budget)?;
+            let next = solution(c, &self.x, &mut y, rate, budget, order.as_deref_mut());
+            if order.is_some() {
+                self.stamps = y.sparse.take();
+            }
+            let next = next?;
             if count > limit {
                 break;
             }
@@ -365,7 +398,12 @@ impl Search {
         sparse: bool,
         budget: &mut Budget<'_>,
     ) -> Result<Vec<f64>, String> {
-        let mut y = load_limited(c, &self.x, sparse, &mut self.limits)?;
+        let mut y = load_limited(
+            c,
+            &self.x,
+            sparse.then(|| system::stamps(c)),
+            &mut self.limits,
+        )?;
         if shunt != 0. {
             for &(row, col) in diagonal {
                 y.add(&self.x, row, col, shunt);
@@ -377,7 +415,7 @@ impl Search {
                 y.f[node] += 1e10 * (self.x[node] - volts * self.level);
             }
         }
-        solution(c, &self.x, y, 0., budget)
+        solution(c, &self.x, &mut y, 0., budget, None)
     }
 
     /// Whether the circuit itself converges from the present state.

@@ -901,9 +901,9 @@ fn integrate_with_listing(
                     &w,
                     (phase, delta / delta_old[2]),
                     ag[0],
-                    &hist,
-                    tested_hist.clone(),
+                    (&hist, tested_hist.clone()),
                     budget,
+                    sparse_order.as_mut(),
                 )
             } else {
                 system::transient_newton(
