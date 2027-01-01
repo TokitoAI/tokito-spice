@@ -2,6 +2,7 @@
 //! the first terminal. Inductor rows use negative flux for this orientation.
 use super::*;
 mod dc;
+mod resistive;
 pub(super) use dc::DcSweep;
 type Pair = (Vec<f64>, Vec<f64>);
 pub(crate) struct Load {
@@ -919,6 +920,11 @@ pub(super) fn starting_point(c: &Circuit, budget: &mut Budget<'_>) -> Result<Vec
 fn located(c: &Circuit, budget: &mut Budget<'_>, polish: bool) -> Result<Vec<f64>, String> {
     budget.phase(crate::Phase::Bias)?;
     timed!("bias");
+    if polish {
+        if let Some(x) = resistive::solve(c, budget)? {
+            return Ok(x);
+        }
+    }
     let zero = vec![0.; c.size()];
     let mut start = zero.clone();
     match operating::search(c, budget)? {
