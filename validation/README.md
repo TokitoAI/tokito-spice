@@ -34,6 +34,65 @@ With the environment above, run `python3 -m unittest test_includes` in this dire
 
 A deck that occurs in multiple directories runs once per eligible path. The JSON inventory records the first path with matching file bytes as `same_content_as`. This identifies repeated inputs even when the paths resolve different local libraries. Count distinct file hashes separately when assessing test diversity.
 
+### Solver paths and regression checks
+
+The direct operating-point solve is available with both `Limits::Bounded`
+and `Limits::Unbounded` for eligible networks of positive resistors,
+capacitors and independent sources. Ideal voltage sources must fix distinct
+nodes to ground-referenced voltages. The solver checks voltage and current
+corrections and falls back to the general solver for unsupported or poorly
+conditioned networks.
+
+Linear transient steps can reuse factors in either limit mode for eligible
+circuits with independent sources, resistors, capacitors and inductors,
+including mutual inductance. A change in the integration coefficient requires
+new factors. Bounded runs cap pivot fill. Shunts, explicit pivot settings and
+unsupported devices use the general path, as do steps that fail the guarded
+solve.
+
+DC continuation reuses topology and band factors for eligible unbounded
+voltage or current source sweeps with resistors, independent sources and
+supported diodes. The reusable AC path requires an unbounded sweep with at
+least five frequencies in one grid and plain sparse stamps of suitable
+bandwidth. It reuses the ordered matrix layout and checks each solution
+against the original equations. Unsupported sweeps and rejected solutions
+use the ordinary solver.
+
+Run the focused tests from the repository root. The tests use analytic
+solutions, general-solver comparisons and stored reference values.
+
+```sh
+cargo test --offline --test resistive_op --test dc_speed --test ac_speed \
+  --test linear_transient --test bjt_latch --test disto_ac
+cargo test --offline --lib five_pin_evaluation_preserves_channel_derivatives
+(cd validation && python3 -m unittest test_soi_alias)
+```
+
+The distortion cases check DC bias with `ac=` resistors and small diode and
+MOS harmonics and intermodulation products. Differences remain in extreme
+`ac=1T` cases and in very small higher harmonics. The BJT cases cover latch
+startup, substrate leakage and multiplier scaling. The five-pin SOI check
+compares the reduced derivative evaluation with the full evaluation.
+
+In eight investigated HiSIM2 PMOS cutoff AC cases, subtracting nearly equal
+surface potentials produces different rounded channel voltage drops. The
+largest resulting terminal current discrepancy in those cases was about
+`7e-17 A`. This accounts for the magnitude and phase failures in those rows.
+
+The comparison against `17cfde2` with candidate `b89822e` yielded no usable
+comparisons for the upstream BSIM3 SOI `ring51.cir` decks. The probe timed out
+for FD and PD, and ngspice timed out for DD. For real transient plots the
+comparator can match ngspice's `v(@m…[vbs])` to Tokito's `@m…[vbs]` when the
+exact reference name is absent from the probe and the alias is unambiguous.
+With this alias the PD `RampVg2.cir` check passed both reference signals at
+the existing tolerances.
+
+In the larger-deck checks at `83dd242`, 14 of 19 decks passed the numerical
+comparison. The bounded probe refused the other five at the 4,096-device
+expansion limit. In the separate paired controls, `grid40`, `tran_pwl_rc`
+and `rc100_tran` failed the byte-for-byte output check against the baseline
+preflight. Corresponding numeric values differed by at most `4.92e-15`.
+
 ### HICUM/L2, MESFET and HFET iteration
 
 With `NGSPICE_SOURCE` and `NGSPICE` set as above, use ngspice 47 at revision

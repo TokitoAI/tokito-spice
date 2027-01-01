@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Solve eligible grounded resistive operating points directly and reuse
+  factors across eligible linear transient steps. Both paths support bounded
+  and unbounded runs and fall back to the general solver when their checks fail.
+- Reuse topology and band factors for eligible unbounded DC source sweeps.
+  Reuse the sparse matrix layout for eligible unbounded AC sweeps and verify
+  each frequency solution against the original equations.
+- Preserve the DC bias when `.disto` uses a resistor's `ac=` value. Improve
+  the extraction of small harmonics and intermodulation products.
+- Check BJT startup convergence per transistor copy and exclude substrate
+  current from the collector or base convergence test it enters.
+- Evaluate derivatives only for the active pins of eligible unheated,
+  fully depleted BSIM3 SOI devices.
+
 - Add Newton iteration for eligible HICUM/L2 NPN models, with junction,
   breakdown and temperature-rise limiting and transient bias prediction.
 - Divide the HICUM/L2 substrate resistance `rsu` by the instance multiplier
