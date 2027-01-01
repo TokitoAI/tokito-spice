@@ -1,5 +1,6 @@
 use super::*;
 use matrix::Z;
+mod ac_solver;
 
 pub(crate) fn output(c: &Circuit, spec: &str) -> Result<(usize, usize), String> {
     let inner = spec
@@ -559,12 +560,31 @@ pub(crate) fn ac(c: &Circuit, args: &[String], b: &mut Budget<'_>) -> Result<Plo
     over_frequencies(c, grid, |c, grid| ac_grid(c, grid, b))
 }
 
+// Short grids keep the ordinary elimination to avoid ordering overhead.
+const MIN_REUSABLE_AC_POINTS: usize = 5;
+
+fn reusable_ac(
+    c: &Circuit,
+    points: usize,
+    stamps: Option<&sparse::Stamps>,
+    b: &mut Budget<'_>,
+) -> Result<Option<ac_solver::Solver>, String> {
+    if points < MIN_REUSABLE_AC_POINTS || b.limits.bounded() || c.mixed.active() {
+        return Ok(None);
+    }
+    match stamps.and_then(sparse::Stamps::reusable_ac_rows) {
+        Some(rows) => ac_solver::Solver::build(rows, b),
+        None => Ok(None),
+    }
+}
+
 fn ac_grid(c: &Circuit, grid: Vec<f64>, b: &mut Budget<'_>) -> Result<Plot, String> {
     timed!("ac");
     let bias = solve(c, b)?;
-    let sparse = (sparse::selected(c))
+    let sparse = sparse::selected(c)
         .then(|| sparse_ac(c, &bias))
         .transpose()?;
+    let mut fast = reusable_ac(c, grid.len(), sparse.as_ref(), b)?;
     let l = sparse
         .is_none()
         .then(|| linearize_ac(c, &bias))
@@ -597,18 +617,30 @@ fn ac_grid(c: &Circuit, grid: Vec<f64>, b: &mut Budget<'_>) -> Result<Plot, Stri
     for f in grid {
         b.context.progress.frequency = Some(f);
         b.phase(Phase::Sweep)?;
-        let state = if let Some(stamps) = &sparse {
-            stamps.ac_ordered(f, rhs.clone(), b, order.as_mut())
-        } else {
-            b.tick(c.size().saturating_pow(3))?;
-            let y = try_ac_matrix(l.as_ref().ok_or("Missing AC Jacobian")?, f, b)?;
-            matrix::complex_in(&y, &rhs, b)
-        }
-        .map_err(|e| b.numerical(e))?;
+        let fast_state = match &mut fast {
+            Some(solver) => solver.solve(std::f64::consts::TAU * f, &rhs, b)?,
+            None => None,
+        };
+        let ordinary_state;
+        let state = match fast_state {
+            Some(x) => x,
+            None => {
+                fast = None;
+                ordinary_state = if let Some(stamps) = &sparse {
+                    stamps.ac_ordered(f, rhs.clone(), b, order.as_mut())
+                } else {
+                    b.tick(c.size().saturating_pow(3))?;
+                    let linear = l.as_ref().ok_or("Missing AC Jacobian")?;
+                    try_ac_matrix(linear, f, b).and_then(|y| matrix::complex_in(&y, &rhs, b))
+                }
+                .map_err(|e| b.numerical(e))?;
+                &ordinary_state
+            }
+        };
         b.context.progress.done += 1;
         p.x.push(f);
         for (tr, probe) in p.traces.chunks_exact_mut(2).zip(&indices) {
-            let z = probe.evaluate(&state, f);
+            let z = probe.evaluate(state, f);
             tr[0].values.push(z.abs());
             tr[1].values.push(z.arg().to_degrees());
         }
