@@ -133,22 +133,26 @@ fn source_current_satisfies_charge_conservation() {
 #[test]
 fn steps_can_be_cancelled_and_report_progress() {
     let deck = format!(
-        "stop\nv1 n0 0 sin(0 1 1meg)\n{}.tran 1n 100u\n.end",
+        "stop\nv1 n0 0 sin(0 1 1meg)\n{}.tran 1n 1u\n.tran 1n 2u\n.end",
         ladder(100, 10., 1e-12)
     );
     for limits in [Limits::Bounded, Limits::Unbounded] {
         let cancel = AtomicBool::new(false);
         let mut last = 0.;
         let stop = run_with_progress_and_limits(&deck, &cancel, limits, |p| {
-            if p.phase == Phase::Transient && p.accepted > 0 {
+            // Phase transitions always notify the observer.
+            if p.phase == Phase::Postprocess && p.analysis == 1 {
+                assert!(p.accepted > 0);
                 assert!(p.iterations >= p.accepted);
                 last = p.time.unwrap();
+            }
+            if p.phase == Phase::Transient && p.analysis == 2 {
                 cancel.store(true, Ordering::Relaxed);
             }
             Ok(())
         })
         .unwrap_err();
         assert!(stop.to_string().contains("cancelled"), "{stop}");
-        assert!(last > 0. && last < 100e-6);
+        assert!((last - 1e-6).abs() < 1e-15, "{last:e}");
     }
 }

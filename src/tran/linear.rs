@@ -8,7 +8,7 @@
 //! Whenever the factors or the iteration are in doubt the step is handed back.
 
 use crate::{passive, sparse, system, Budget, Circuit, Device};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 
 /// Newton iterations before the general solver takes over. A linear system
 /// needs one, and a second to confirm it.
@@ -266,6 +266,8 @@ impl Linear {
         history: &[f64],
         budget: &mut Budget<'_>,
     ) -> Result<Option<Vec<f64>>, String> {
+        #[cfg(test)]
+        let alpha = tests::interrupt(alpha, budget);
         if !self.factor(alpha, budget)? {
             return Ok(None);
         }
@@ -361,13 +363,17 @@ impl Linear {
 }
 
 /// Pivot rows and columns in elimination order: the column with the fewest
-/// entries, then its shortest row among the large enough ones. `None` for a
-/// singular matrix.
+/// entries, then its shortest row among the large enough ones. `None` for
+/// an unusable matrix or fill above the bounded entry limit.
 fn pivots(
     pencil: &Pencil,
     matrix: &[f64],
     budget: &mut Budget<'_>,
 ) -> Result<Option<Vec<(usize, usize)>>, String> {
+    let mut entries = pencil.column.len();
+    if budget.limits.exceeds(entries, sparse::MAX_ENTRIES) {
+        return Ok(None);
+    }
     let size = pencil.start.len() - 1;
     let mut rows = Vec::with_capacity(size);
     let mut columns = vec![BTreeSet::new(); size];
@@ -399,6 +405,7 @@ fn pivots(
         pivots.push((p, k));
         active.remove(&p);
         let mut row = std::mem::take(&mut rows[p]);
+        entries -= row.len();
         let Some(pivot) = row.remove(&k) else {
             return Ok(None);
         };
@@ -409,9 +416,20 @@ fn pivots(
         for i in active {
             budget.tick(row.len())?;
             let factor = rows[i].remove(&k).unwrap_or(0.) / pivot;
+            entries -= 1;
             for (&j, a) in &row {
-                *rows[i].entry(j).or_insert(0.) -= factor * a;
-                columns[j].insert(i);
+                let update = factor * a;
+                match rows[i].entry(j) {
+                    Entry::Occupied(mut slot) => *slot.get_mut() -= update,
+                    Entry::Vacant(slot) => {
+                        if budget.limits.exceeds(entries + 1, sparse::MAX_ENTRIES) {
+                            return Ok(None);
+                        }
+                        slot.insert(-update);
+                        columns[j].insert(i);
+                        entries += 1;
+                    }
+                }
             }
         }
         order.extend(row.keys().map(|&j| (columns[j].len(), j)));
@@ -534,6 +552,9 @@ impl Factors {
         for (k, &i) in self.row.iter().enumerate() {
             let range = self.start[i]..self.start[i + 1];
             let scale = peak(&matrix[range.clone()]).recip();
+            if !scale.is_finite() || scale == 0. {
+                return false;
+            }
             self.scale[k] = scale;
             for (&j, a) in self.place[range.clone()].iter().zip(&matrix[range]) {
                 row[j] = a * scale;
@@ -570,6 +591,160 @@ impl Factors {
         for (k, &j) in self.column.iter().enumerate().rev() {
             y[k] = (y[k] - self.upper.dot(k, y)) * self.diagonal[k];
             x[j] = y[k];
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{budget_with, expand, parse, run, AtomicBool, Limits, Ordering};
+    use std::cell::Cell;
+
+    const DECK: &str = "linear RC\nv1 in 0 sin(0 1 1meg)\nr1 in out 1k\nc1 out 0 100p\n\
+                        .save all @c1[i] i(v1)\n.tran 10n 2u";
+
+    #[derive(Clone, Copy)]
+    enum Interruption {
+        InvalidMatrix,
+        Cancel,
+    }
+
+    thread_local! {
+        static AFTER_THREE_STEPS: Cell<Option<Interruption>> = const { Cell::new(None) };
+    }
+
+    pub(super) fn interrupt(alpha: f64, budget: &Budget<'_>) -> f64 {
+        if budget.context.progress.accepted == 3 {
+            match AFTER_THREE_STEPS.take() {
+                Some(Interruption::InvalidMatrix) => return f64::NAN,
+                Some(Interruption::Cancel) => {
+                    let progress = budget.context.progress;
+                    let time = progress.time.unwrap();
+                    assert!(time > 0. && time < progress.stop_time.unwrap());
+                    assert!(progress.iterations >= progress.accepted);
+                    budget.cancel.store(true, Ordering::Relaxed);
+                }
+                None => {}
+            }
+        }
+        alpha
+    }
+
+    #[test]
+    fn bounded_ordering_stops_at_the_first_overfull_pivot() {
+        let size = 710;
+        let mut rows = vec![BTreeMap::new(); size];
+        rows[0].extend((0..size).map(|j| (j, (1., 0.))));
+        rows[1].extend([(0, (1., 0.)), (1, (100., 0.))]);
+        rows[2].extend([(0, (1., 0.)), (2, (100., 0.))]);
+        for (i, row) in rows.iter_mut().enumerate().skip(3) {
+            row.extend((0..706).map(|j| (1 + (i + j) % (size - 1), (1., 0.))));
+        }
+        let pencil = Pencil::new(rows);
+        let initial = pencil.column.len();
+        // Column zero is shortest. Only the dense row meets the pivot
+        // threshold, so eliminating it fills both short rows.
+        assert!(initial <= sparse::MAX_ENTRIES);
+        assert!(initial - size - 2 + 2 * (size - 2) > sparse::MAX_ENTRIES);
+        let cancel = AtomicBool::new(false);
+        let mut budget = budget_with(&cancel, Limits::Bounded);
+        budget.work = 4 + 2 * (size - 1); // Enough to attempt the first pivot only.
+        assert!(pivots(&pencil, &pencil.g, &mut budget).unwrap().is_none());
+        assert_eq!(budget.work, 0);
+        assert!(budget.context.fatal.is_none());
+    }
+
+    #[test]
+    fn factor_refresh_rejects_unusable_row_scales() {
+        let pencil = Pencil::new(vec![BTreeMap::from([(0, (1., 0.))])]);
+        let cancel = AtomicBool::new(false);
+        let mut budget = budget_with(&cancel, Limits::Bounded);
+        let mut factors = Factors::new(&pencil, &[(0, 0)], &mut budget)
+            .unwrap()
+            .unwrap();
+        for entry in [0., f64::from_bits(1), f64::INFINITY, f64::NAN] {
+            assert!(!factors.refresh(&[entry], 1.));
+            assert!(factors.alpha.is_nan());
+        }
+        assert!(factors.refresh(&[1.], 1.));
+    }
+
+    #[test]
+    fn eligible_steps_reuse_factors_until_alpha_changes() {
+        let cancel = AtomicBool::new(false);
+        let mut budget = budget_with(&cancel, Limits::Bounded);
+        let lines = expand::expand(DECK, &mut budget, None).unwrap();
+        let mut circuit = parse::parse(&lines, budget.limits).unwrap();
+        circuit.allocate_internal_nodes().unwrap();
+        circuit.devices[0].value = 1.;
+        let zero = vec![0.; circuit.size()];
+        let mut linear = Linear::new(&circuit, &zero, &mut budget).unwrap().unwrap();
+        let output = circuit.node("out").unwrap();
+
+        let alpha = 1e7;
+        let x = linear
+            .step(&circuit, &zero, alpha, &zero, &mut budget)
+            .unwrap()
+            .expect("eligible RC step uses the fast solver");
+        assert!((x[output] - 0.5).abs() < 1e-12);
+        let work = budget.work;
+        assert!(linear.factor(alpha, &mut budget).unwrap());
+        assert_eq!(budget.work, work);
+
+        let x = linear
+            .step(&circuit, &x, 3. * alpha, &zero, &mut budget)
+            .unwrap()
+            .expect("changed alpha still uses the fast solver");
+        assert_eq!(linear.factors.as_ref().unwrap().alpha, 3. * alpha);
+        assert!((x[output] - 0.25).abs() < 1e-12);
+
+        circuit.options.insert("pivrel".into(), 1e-3);
+        assert!(Linear::new(&circuit, &zero, &mut budget).unwrap().is_none());
+    }
+
+    #[test]
+    fn failed_factors_hand_off_after_accepted_steps() {
+        let cancel = AtomicBool::new(false);
+        AFTER_THREE_STEPS.set(Some(Interruption::InvalidMatrix));
+        let fallback = run(DECK, &cancel).unwrap().0.remove(0);
+        assert!(
+            AFTER_THREE_STEPS.take().is_none(),
+            "never reached the handoff"
+        );
+        let general = run(&format!("{DECK}\n.options pivrel=1e-3"), &cancel)
+            .unwrap()
+            .0
+            .remove(0);
+        assert!(fallback.x.len() > 4);
+        assert_eq!(fallback.x.len(), general.x.len());
+        for (a, b) in fallback.x.iter().zip(&general.x) {
+            assert!((a - b).abs() <= 1e-6 * b, "{a:e} {b:e}");
+        }
+        assert_eq!(fallback.traces.len(), general.traces.len());
+        for (a, b) in fallback.traces.iter().zip(&general.traces) {
+            assert_eq!((&a.name, &a.unit), (&b.name, &b.unit));
+            assert_eq!(a.values.len(), b.values.len());
+            let peak = b.values.iter().fold(0_f64, |m, v| m.max(v.abs()));
+            for (v, w) in a.values.iter().zip(&b.values) {
+                assert!(
+                    (v - w).abs() <= 1e-7 * peak + 1e-12,
+                    "{}: {v:e} {w:e}",
+                    a.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn fast_steps_poll_cancellation_after_accepting_points() {
+        for limits in [Limits::Bounded, Limits::Unbounded] {
+            let cancel = AtomicBool::new(false);
+            AFTER_THREE_STEPS.set(Some(Interruption::Cancel));
+            let stop =
+                crate::run_with_progress_and_limits(DECK, &cancel, limits, |_| Ok(())).unwrap_err();
+            assert!(matches!(stop, crate::Stop::Cancelled), "{stop}");
+            assert!(AFTER_THREE_STEPS.take().is_none());
         }
     }
 }
