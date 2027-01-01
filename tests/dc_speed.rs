@@ -1,7 +1,7 @@
 use std::sync::atomic::AtomicBool;
-use tokito_spice::{run_with, Limits};
+use tokito_spice::{run_with, Limits, Plot};
 
-fn compare_dc(deck: &str) {
+fn compare_dc(deck: &str) -> Vec<Plot> {
     let cancel = AtomicBool::new(false);
     let (reference, _) = run_with(deck, &cancel, Limits::Bounded).unwrap();
     let (actual, _) = run_with(deck, &cancel, Limits::Unbounded).unwrap();
@@ -23,6 +23,7 @@ fn compare_dc(deck: &str) {
             }
         }
     }
+    actual
 }
 
 #[test]
@@ -85,4 +86,35 @@ fn continues_plain_shockley_forward_sweep() {
          .dc V1 0 1.4 0.01\n\
          .end\n",
     );
+}
+
+#[test]
+fn continues_current_sweeps_through_large_reverse_diode_bias() {
+    let plots = compare_dc(
+        "Current-driven diode DC continuation\n\
+         Iload supply 0 0\n\
+         Rlead supply junction 820\n\
+         D1 junction 0 dm\n\
+         .model dm D(Is=8e-15 N=1.45 Rs=13)\n\
+         .options gmin=2e-11\n\
+         .save v(supply) v(junction)\n\
+         .dc Iload 0 400u 50u\n\
+         .dc Iload 400u -100u -50u\n\
+         .end\n",
+    );
+
+    let reverse = &plots[0];
+    assert_eq!(reverse.x.len(), 9);
+    let voltage = |plot: &Plot, name: &str, point: usize| {
+        plot.traces.iter().find(|t| t.name == name).unwrap().values[point]
+    };
+    for (point, &current) in reverse.x.iter().enumerate().skip(1) {
+        let supply = voltage(reverse, "v(supply)", point);
+        let junction = voltage(reverse, "v(junction)", point);
+        assert!((junction * 2e-11 + current).abs() < 1e-11);
+        assert!((junction - supply - current * 820.).abs() < 1e-8);
+    }
+    let forward = &plots[1];
+    assert_eq!(forward.x.len(), 11);
+    assert!((0.8..1.).contains(&voltage(forward, "v(junction)", 10)));
 }

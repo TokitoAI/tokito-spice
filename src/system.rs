@@ -255,7 +255,14 @@ fn load_with_terminals(
             if ac && k == b'q' {
                 semi::phase::stamp(d, &local, c.temp, tnom, &mut y)?;
             }
-            let r = if d.internal > 0 {
+            let reverse = if !ac && terminals.is_none() && k == b'd' {
+                stamp_deep_reverse_diode(d, &local, c.temp, tnom, &mut y)?
+            } else {
+                None
+            };
+            let r = if let Some(response) = reverse {
+                response
+            } else if d.internal > 0 {
                 semi::stamp_private(d, &local, c.temp, tnom, ac, &mut y)?
             } else if jac {
                 let lin = if ac {
@@ -629,6 +636,75 @@ fn limit_film(d: &Device, x: &[f64], delta: &mut [f64]) -> Option<(f64, bool)> {
     Some((if largest > 3. { 3. / largest } else { 1. }, limited))
 }
 
+// Breakdown and tunneling can grow exponentially in reverse bias.
+fn diode_dc_junction(d: &Device) -> Option<(usize, usize)> {
+    if d.model.params.keys().any(|key| {
+        matches!(
+            key.as_str(),
+            "bv" | "vb" | "vrb" | "var" | "jtun" | "jtunsw"
+        )
+    }) {
+        return None;
+    }
+    match (d.nodes.as_slice(), d.internal) {
+        ([p, q], 0) | ([_, q, p], 1) => Some((*p, *q)),
+        _ => None,
+    }
+}
+
+// A reverse-biased diode without breakdown or tunneling can need a large
+// voltage change to carry current through gmin. Limit entry into forward
+// bias and changes within it. The optional series contact is linear.
+fn diode_dc_damping((p, q): (usize, usize), x: &[f64], delta: &[f64]) -> f64 {
+    let v = x[p] - x[q];
+    let dv = delta[p] - delta[q];
+    if dv > 0. {
+        ((0.25 - v.min(0.)) / dv).min(1.)
+    } else if v > 0. && dv < -0.25 {
+        -0.25 / dv
+    } else {
+        1.
+    }
+}
+
+// Evaluate a reverse junction beyond the ordinary semiconductor voltage
+// guard through the existing unrestricted load at the actual node bias.
+fn stamp_deep_reverse_diode(
+    d: &Device,
+    v: &[f64],
+    temp: f64,
+    tnom: f64,
+    y: &mut Load,
+) -> Result<Option<semi::Response>, String> {
+    if !v.iter().any(|v| v.abs() > 1e6) || !v.iter().all(|v| v.is_finite()) {
+        return Ok(None);
+    }
+    let junction = match v {
+        [anode, cathode] | [_, cathode, anode] => anode - cathode,
+        _ => return Ok(None),
+    };
+    if !junction.is_finite() || junction > 0. || diode_dc_junction(d).is_none() {
+        return Ok(None);
+    }
+    let mut limits = semi::limit::Limits {
+        phase: semi::limit::Phase::Resume,
+        held: vec![semi::limit::Held::default()],
+        hfet_ratio: 0.,
+        tolerance: (0., 0.),
+        rate: 0.,
+        history: vec![],
+        inputs: vec![],
+    };
+    let (currents, charges) = semi::limit::stamp(d, 0, v, (temp, tnom), &mut limits, y)?;
+    Ok(Some(semi::Response {
+        currents,
+        track: vec![-charges[1]],
+        charges,
+        noise: vec![],
+        flicker: vec![],
+    }))
+}
+
 // A temporary conductance to ground can regularize a poorly conditioned
 // initial guess. Apply it only to node equations, never branch constraints.
 pub(super) fn iterate(
@@ -872,6 +948,12 @@ fn iterate_with_load(
                     if let Some((limit, clipped)) = limit_film(d, &x, &mut delta) {
                         factor = factor.min(limit);
                         residual_ok &= !clipped && limit == 1.;
+                        continue;
+                    }
+                }
+                if alpha == 0. && d.name.starts_with('d') {
+                    if let Some(junction) = diode_dc_junction(d) {
+                        factor = factor.min(diode_dc_damping(junction, &x, &delta));
                         continue;
                     }
                 }
