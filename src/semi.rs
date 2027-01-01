@@ -983,6 +983,7 @@ struct Dio {
     tt: f64,
     /// Series conductance (area and multiplier included); 0 means no `rs`.
     gspr: f64,
+    rs_scale: f64,
     kf: f64,
     af: f64,
     m: f64,
@@ -1207,8 +1208,8 @@ fn build_diode(d: &Device, temp_c: f64, tnom_c: f64, label: &str) -> Result<Core
 
     let rs = mp.or("rs", 0.0);
     need(rs >= 0.0, || format!("{what}: rs must not be negative"))?;
+    let factor = 1.0 + mp.or("trs", 0.0) * dt + mp.or("trs2", 0.0) * dt * dt;
     let gspr = if rs != 0.0 {
-        let factor = 1.0 + mp.or("trs", 0.0) * dt + mp.or("trs2", 0.0) * dt * dt;
         need(factor > 0.0, || {
             format!("{what}: temperature adjusted rs is not positive")
         })?;
@@ -1262,6 +1263,7 @@ fn build_diode(d: &Device, temp_c: f64, tnom_c: f64, label: &str) -> Result<Core
         f3sw,
         tt: ttt,
         gspr,
+        rs_scale: factor / area_m,
         kf,
         af,
         m,
@@ -1365,23 +1367,8 @@ impl Dio {
         (cdb, cdsw)
     }
 
-    fn eval(&self, v: &[D], lam: f64, noise: bool) -> Out {
-        let internal = self.gspr > 0.0;
-        let n = if internal { 3 } else { 2 };
-        let ap = if internal { 2 } else { 0 };
-        let vd = v[ap] - v[1];
-        let (cdb, cdsw) = self.dc(vd);
-        let cd = cdb + cdsw;
-        let mut i = vec![D::c(0.0); n];
-        let mut q = vec![D::c(0.0); n];
-        i[ap] = i[ap] + cd;
-        i[1] = i[1] - cd;
-        if internal {
-            let ir = (v[0] - v[ap]) * (self.gspr / lam);
-            i[0] = i[0] + ir;
-            i[ap] = i[ap] - ir;
-        }
-        let qd = self.tt * cd
+    fn charge(&self, vd: D, cd: D) -> D {
+        self.tt * cd
             + depletion_charge(
                 vd,
                 self.jcap,
@@ -1401,7 +1388,26 @@ impl Dio {
                 self.f1sw,
                 self.f2sw,
                 self.f3sw,
-            );
+            )
+    }
+
+    fn eval(&self, v: &[D], lam: f64, noise: bool) -> Out {
+        let internal = self.gspr > 0.0;
+        let n = if internal { 3 } else { 2 };
+        let ap = if internal { 2 } else { 0 };
+        let vd = v[ap] - v[1];
+        let (cdb, cdsw) = self.dc(vd);
+        let cd = cdb + cdsw;
+        let mut i = vec![D::c(0.0); n];
+        let mut q = vec![D::c(0.0); n];
+        i[ap] = i[ap] + cd;
+        i[1] = i[1] - cd;
+        if internal {
+            let ir = (v[0] - v[ap]) * (self.gspr / lam);
+            i[0] = i[0] + ir;
+            i[ap] = i[ap] - ir;
+        }
+        let qd = self.charge(vd, cd);
         q[ap] = q[ap] + qd;
         q[1] = q[1] - qd;
         let track = vec![qd.v];
@@ -1440,6 +1446,48 @@ impl Dio {
             x[2] = vext[1] + vd;
         }
     }
+}
+
+/// Intrinsic junction data for a model-card RS derivative. The same
+/// branch carries the contact current, including gmin and AC charge.
+pub(super) struct DiodeContact {
+    pub anode: usize,
+    pub cathode: usize,
+    pub scale: f64,
+    pub current: f64,
+    pub conductance: f64,
+    pub capacitance: f64,
+}
+
+pub(super) fn diode_contact(
+    d: &Device,
+    x: &[f64],
+    temp: f64,
+    tnom: f64,
+) -> Result<DiodeContact, String> {
+    let mut scratch = Scratch::default();
+    let core = resolved(d, temp, tnom, &mut scratch)?;
+    let Kind::Dio(dio) = &core.kind else {
+        return Err(format!("{}: expected a diode", d.name));
+    };
+    need(dio.rs_scale > 0., || {
+        format!("{}: temperature adjusted rs is not positive", core.label)
+    })?;
+    let anode = d.nodes[if core.ni > 0 { 2 } else { 0 }];
+    let cathode = d.nodes[1];
+    let vd = D::var(x[anode] - x[cathode], 0);
+    let (bottom, sidewall) = dio.dc(vd);
+    let current = bottom + sidewall;
+    let charge = dio.charge(vd, current);
+    let current = current + vd * core.gmin;
+    Ok(DiodeContact {
+        anode,
+        cathode,
+        scale: dio.rs_scale,
+        current: current.v,
+        conductance: current.g[0],
+        capacitance: charge.g[0],
+    })
 }
 
 // ---------------------------------------------------------------------------

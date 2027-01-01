@@ -164,3 +164,95 @@ fn ac_and_transient_at_large_reverse_diode_bias() {
         }
     }
 }
+
+fn ac_sensitivity_trace(plots: &[Plot], name: &str) -> (f64, f64) {
+    let trace = |name: &str| {
+        plots[0]
+            .traces
+            .iter()
+            .find(|t| t.name == name)
+            .unwrap()
+            .values[0]
+    };
+    (trace(name), trace(&format!("phase({name})")))
+}
+
+#[test]
+fn ac_diode_series_resistance_sensitivity_at_large_reverse_bias() {
+    for rs in [0, 13] {
+        for (instance, model, expected, ac_phase) in [
+            ("", "", 1e-6, 0),
+            (
+                "area=2 m=3 temp=57",
+                "trs=.01 trs2=.0001",
+                1e-6 * (1. + 0.01 * 30. + 0.0001 * 30. * 30.) / 6.,
+                37,
+            ),
+        ] {
+            let deck = format!(
+                "reverse\nIdrv mid 0 dc 100u ac 1u {ac_phase}\nDfwd mid 0 dm {instance}\n.model dm d(is=1e-14 rs={rs} {model})\n.sens v(mid) ac lin 1 1 1\n.end"
+            );
+            let plots = compare_dc(&deck);
+            let (magnitude, angle) = ac_sensitivity_trace(&plots, "d(v(mid))/d(dfwd:rs)");
+            // The DC system is ill-conditioned at this reverse bias. For
+            // an ideal current drive, the exact derivative is -I_ac*dR/dRS.
+            assert!(
+                (magnitude / expected - 1.).abs() < 5e-5,
+                "rs={rs}: {magnitude:e} != {expected:e}"
+            );
+            let phase_error = (angle - f64::from(ac_phase)).rem_euclid(360.) - 180.;
+            assert!(phase_error.abs() < 1e-8, "rs={rs}: {angle}");
+        }
+    }
+}
+
+#[test]
+fn ac_diode_series_resistance_sensitivity_includes_forward_bias_and_charge() {
+    let vt = (1.38064852e-23 / 1.6021766208e-19) * 300.15;
+    let vj = 0.5_f64;
+    let is = 1e-12;
+    let cjo = 20e-12;
+    let tt = 10e-9;
+    let omega = std::f64::consts::TAU * 50e6;
+    let gmin = 1e-12;
+    let exp = (vj / vt).exp();
+    let id = is * (exp - 1.) + gmin * vj;
+    let g = is * exp / vt + gmin;
+    let dg = (g - gmin) / vt;
+    let c = cjo + tt * (g - gmin);
+    let b = omega * c;
+
+    for rs in [0, 13] {
+        let r = f64::from(rs);
+        let voltage = vj + r * id;
+        let deck = format!(
+            "forward\nVdrv mid 0 dc {voltage:.17e} ac 1\nDfwd mid 0 dm\n.model dm d(is={is:e} rs={rs} cj0={cjo:e} m=0 tt={tt:e})\n.sens i(vdrv) ac lin 1 50meg 50meg\n.end"
+        );
+        let plots = compare_dc(&deck);
+        let (magnitude, phase) = ac_sensitivity_trace(&plots, "d(i(vdrv))/d(dfwd:rs)");
+
+        // i(Vdrv) = -Yj/(1 + R*Yj) for a unit drive.
+        // dVj/dR = -Id/(1 + R*g) at fixed external bias.
+        let dvj = -id / (1. + r * g);
+        let numerator_re = g * g - b * b - dvj * dg;
+        let numerator_im = 2. * g * b - dvj * omega * tt * dg;
+        let denominator_re = 1. + r * g;
+        let denominator_im = r * b;
+        let expected = numerator_re.hypot(numerator_im)
+            / (denominator_re * denominator_re + denominator_im * denominator_im);
+        let expected_phase =
+            numerator_im.atan2(numerator_re) - 2. * denominator_im.atan2(denominator_re);
+        assert!(
+            (magnitude / expected - 1.).abs() < 2e-5,
+            "rs={rs}: {magnitude:e} != {expected:e}"
+        );
+        let phase_error = (phase.to_radians() - expected_phase + std::f64::consts::PI)
+            .rem_euclid(std::f64::consts::TAU)
+            - std::f64::consts::PI;
+        assert!(
+            phase_error.abs() < 2e-5,
+            "rs={rs}: {phase} != {}",
+            expected_phase.to_degrees()
+        );
+    }
+}

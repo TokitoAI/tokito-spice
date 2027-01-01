@@ -16,8 +16,8 @@
 //! * `.sens` differentiates the solved system. With `F(x, p) = 0` the DC
 //!   partials are `-y^T dF/dp` with `J^T y = e_out`. The AC partials are
 //!   `y^T (db/dp - dY/dp X)` with `Y^T y = e_out`, where `dY/dp` is a central
-//!   difference of the linearization along the parameter *and* the bias shift
-//!   `dx0/dp`, so nonlinear devices respond to the moved operating point.
+//!   difference along the parameter and bias shift `dx0/dp`. Diode series
+//!   resistance uses the exact contact derivative and a bias-only difference.
 use super::*;
 use matrix::Z;
 
@@ -1370,6 +1370,7 @@ enum Change {
         c: Vec<Vec<f64>>,
         dispersion: [Vec<semi::hfet::Dispersion>; 2],
         scale: f64,
+        diode_contact: Option<semi::DiodeContact>,
     },
 }
 
@@ -1393,8 +1394,34 @@ fn ac_change(
         ));
     }
     let mut h = step(p.value, 1e-4);
+    let d = &work.devices[p.device];
+    let diode_contact = (d.name.starts_with('d')
+        && d.cider.is_none()
+        && matches!(&p.knob, Knob::Model(key) if key == "rs"))
+    .then(|| {
+        semi::diode_contact(
+            d,
+            x0,
+            work.temp,
+            work.options.get("tnom").copied().unwrap_or(27.),
+        )
+    })
+    .transpose()?;
     let shift = if nonlinear {
-        let (df, _) = partial(work, x0, p, 1e-5, b)?;
+        let df = if let Some(contact) = &diode_contact {
+            // An RS increment inserts a series voltage of I_dc * dR.
+            // Refer that voltage to the junction: the equivalent RHS uses
+            // its conductance, and the physical junction bias is corrected
+            // by subtracting the inserted voltage after the solve.
+            let mut df = vec![0.; work.size()];
+            let current = contact.conductance * contact.current * contact.scale;
+            df[contact.anode] -= current;
+            df[contact.cathode] += current;
+            df[0] = 0.;
+            df
+        } else {
+            partial(work, x0, p, 1e-5, b)?.0
+        };
         if df.iter().all(|v| *v == 0.) {
             None
         } else {
@@ -1421,16 +1448,44 @@ fn ac_change(
             None => x0.to_vec(),
         }
     };
-    write(work, p, p.value + h);
-    let hi = linear_ac(work, &at(1.))?;
-    let (lo, scale) = if p.value.abs() < h {
-        write(work, p, p.value);
-        (linear_ac(work, x0)?, h)
+    let (hi, lo, scale) = if let Some(contact) = &diode_contact {
+        let mut sample = |sign| {
+            let mut x = at(sign);
+            let offset = sign * h * (contact.current * contact.scale);
+            if work.devices[p.device].internal > 0 {
+                x[contact.anode] -= offset;
+                linear_ac(work, &x)
+            } else {
+                // With zero RS, the intrinsic anode shares a circuit node
+                // with other elements. Only this junction sees the offset.
+                let d = &mut work.devices[p.device];
+                let mut local = d.local(&x);
+                local[0] -= offset;
+                let initial = d.initial.replace(local);
+                let result = linear_ac(work, &x);
+                work.devices[p.device].initial = initial;
+                result
+            }
+        };
+        let hi = sample(1.)?;
+        if p.value.abs() < h {
+            (hi, linear_ac(work, x0)?, h)
+        } else {
+            (hi, sample(-1.)?, 2. * h)
+        }
     } else {
-        write(work, p, p.value - h);
-        (linear_ac(work, &at(-1.))?, 2. * h)
+        write(work, p, p.value + h);
+        let hi = linear_ac(work, &at(1.))?;
+        let (lo, scale) = if p.value.abs() < h {
+            write(work, p, p.value);
+            (linear_ac(work, x0)?, h)
+        } else {
+            write(work, p, p.value - h);
+            (linear_ac(work, &at(-1.))?, 2. * h)
+        };
+        write(work, p, p.value);
+        (hi, lo, scale)
     };
-    write(work, p, p.value);
     let mut diff = |a: &[Vec<f64>], c: &[Vec<f64>]| -> Result<Vec<Vec<f64>>, String> {
         let n = a.len();
         let cells = n
@@ -1462,6 +1517,7 @@ fn ac_change(
         c: diff(&hi.c, &lo.c)?,
         dispersion: [hi.hfet, lo.hfet],
         scale,
+        diode_contact,
     })
 }
 
@@ -1564,6 +1620,7 @@ fn ac_sensitivity(
                     c,
                     dispersion,
                     scale,
+                    diode_contact,
                 } => {
                     let mut total = Z::default();
                     for i in 0..size {
@@ -1589,7 +1646,16 @@ fn ac_sensitivity(
                     };
                     let delta = project(&dispersion[0]) - project(&dispersion[1]);
                     total += Z::new(delta.re / scale, delta.im / scale);
-                    Z::new(-total.re, -total.im)
+                    // The direct derivative is the product of the forward
+                    // and adjoint contact currents times dR/dRS. Obtain
+                    // both currents from the intrinsic junction admittance
+                    // to avoid subtracting nearly equal contact voltages.
+                    diode_contact.as_ref().map_or(-total, |contact| {
+                        let yj = Z::new(contact.conductance, omega * contact.capacitance);
+                        let branch_current =
+                            |state: &[Z]| yj * (state[contact.anode] - state[contact.cathode]);
+                        (branch_current(x) * contact.scale) * branch_current(y) - total
+                    })
                 }
             };
             if !(value.re.is_finite() && value.im.is_finite()) {
