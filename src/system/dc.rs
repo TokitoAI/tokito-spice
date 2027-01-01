@@ -539,20 +539,10 @@ impl DcSweep {
                 } else {
                     clear_local(&mut self.local);
                     let v = &v[..d.device.nodes.len()];
-                    let Ok(reverse) =
-                        stamp_deep_reverse_diode(&d.device, v, c.temp, tnom, &mut self.local)
+                    let Ok(response) =
+                        semi::stamp_private(&d.device, v, c.temp, tnom, false, &mut self.local)
                     else {
                         return Ok(false);
-                    };
-                    let response = if let Some(response) = reverse {
-                        response
-                    } else {
-                        let Ok(r) =
-                            semi::stamp_private(&d.device, v, c.temp, tnom, false, &mut self.local)
-                        else {
-                            return Ok(false);
-                        };
-                        r
                     };
                     (
                         -response.currents[1],

@@ -3465,6 +3465,11 @@ fn residual(core: &Core, out: &Out) -> f64 {
 /// `x` holds the external voltages in its first `nt` entries.
 fn newton(core: &Core, history: Option<&Meyer>, lam: f64, x: &mut [f64]) -> bool {
     let (nt, ni) = (core.nt, core.ni);
+    let guarded = x[..nt].iter().any(|v| v.abs() > MAX_ABS_V);
+    let valid = |x: &[f64]| !guarded || valid_voltages(core, x);
+    if !valid(x) {
+        return false;
+    }
     let mut out = core.eval(&vars(x), lam, false, history);
     let mut norm = residual(core, &out);
     for _ in 0..120 {
@@ -3492,7 +3497,7 @@ fn newton(core: &Core, history: Option<&Meyer>, lam: f64, x: &mut [f64]) -> bool
             for k in 0..ni {
                 x[nt + k] += dx[k];
             }
-            return true;
+            return valid(x);
         }
         let mut t = 1.0;
         loop {
@@ -3500,13 +3505,15 @@ fn newton(core: &Core, history: Option<&Meyer>, lam: f64, x: &mut [f64]) -> bool
             for k in 0..ni {
                 xn[nt + k] += t * dx[k];
             }
-            let on = core.eval(&vars(&xn), lam, false, history);
-            let nn = residual(core, &on);
-            if nn.is_finite() && (nn <= norm * (1.0 - 1e-4 * t) || nn < 1e-300) {
-                x.copy_from_slice(&xn);
-                out = on;
-                norm = nn;
-                break;
+            if valid(&xn) {
+                let on = core.eval(&vars(&xn), lam, false, history);
+                let nn = residual(core, &on);
+                if nn.is_finite() && (nn <= norm * (1.0 - 1e-4 * t) || nn < 1e-300) {
+                    x.copy_from_slice(&xn);
+                    out = on;
+                    norm = nn;
+                    break;
+                }
             }
             t *= 0.5;
             if t < 1e-9 {
@@ -3779,15 +3786,7 @@ fn run(
             v.len()
         )
     })?;
-    need(
-        v.iter().all(|x| x.is_finite() && x.abs() <= MAX_ABS_V),
-        || {
-            format!(
-                "{}: terminal voltage is not finite or exceeds {MAX_ABS_V} V",
-                core.label
-            )
-        },
-    )?;
+    check_voltages(core, v, nt)?;
     let n = core.n();
     let x = solve_internal(core, d.meyer_state.as_deref(), v)?;
     let mut out = core.eval_mode(
@@ -4060,15 +4059,32 @@ fn check_voltages(core: &Core, v: &[f64], expect: usize) -> Result<(), String> {
             v.len()
         )
     })?;
-    need(
-        v.iter().all(|x| x.is_finite() && x.abs() <= MAX_ABS_V),
-        || {
-            format!(
-                "{}: node voltage is not finite or exceeds {MAX_ABS_V} V",
-                core.label
-            )
-        },
-    )
+    need(valid_voltages(core, v), || {
+        format!(
+            "{}: node voltage is not finite or exceeds {MAX_ABS_V} V",
+            core.label
+        )
+    })
+}
+
+// With only reverse leakage and gmin, a current-driven diode can
+// settle far beyond the usual voltage range. The series contact is linear.
+fn valid_voltages(core: &Core, v: &[f64]) -> bool {
+    if v.iter().all(|x| x.abs() <= MAX_ABS_V) {
+        return true;
+    }
+    let Kind::Dio(diode) = &core.kind else {
+        return false;
+    };
+    if diode.bv.is_some() || diode.tun || diode.tunsw || !v.iter().all(|x| x.is_finite()) {
+        return false;
+    }
+    let junction = match v {
+        [anode, cathode] => anode - cathode,
+        [anode, cathode, intrinsic] if (anode - intrinsic).is_finite() => intrinsic - cathode,
+        _ => return false,
+    };
+    junction.is_finite() && junction <= 0.
 }
 
 /// Un-reduced device response on all local nodes (terminals then internal nodes),

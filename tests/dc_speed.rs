@@ -118,3 +118,49 @@ fn continues_current_sweeps_through_large_reverse_diode_bias() {
     assert_eq!(forward.x.len(), 11);
     assert!((0.8..1.).contains(&voltage(forward, "v(junction)", 10)));
 }
+
+#[test]
+fn sensitivity_at_large_reverse_diode_bias() {
+    for rs in [0, 13] {
+        let deck = format!(
+            "reverse\nIdrv mid 0 100u\nDfwd mid 0 dm\n.model dm d(is=1e-14 rs={rs})\n.sens v(mid)\n.end"
+        );
+        let plots = compare_dc(&deck);
+        let slope = plots[0]
+            .traces
+            .iter()
+            .find(|t| t.name == "d(v(mid))/d(idrv)")
+            .unwrap()
+            .values[0];
+        assert!((slope / -1e12 - 1.).abs() < 1e-5, "rs={rs}: {slope}");
+    }
+}
+
+#[test]
+fn ac_and_transient_at_large_reverse_diode_bias() {
+    for rs in [0, 13] {
+        let deck = format!(
+            "reverse\nIdrv mid 0 dc 100u ac 1u\nDfwd mid 0 dm\n.model dm d(is=1e-14 rs={rs})"
+        );
+        let ac = compare_dc(&format!("{deck}\n.ac lin 1 1 1\n.end"));
+        let magnitude = ac[0]
+            .traces
+            .iter()
+            .find(|t| t.name == "v(mid)")
+            .unwrap()
+            .values[0];
+        assert!((magnitude - 1e6).abs() < 10., "rs={rs}: {magnitude}");
+
+        let tran = compare_dc(&format!("{deck}\n.save v(mid) @dfwd[p]\n.tran 1u 3u\n.end"));
+        let power = &tran[0]
+            .traces
+            .iter()
+            .find(|t| t.name == "@dfwd[p]")
+            .unwrap()
+            .values;
+        assert!(!power.is_empty());
+        for &p in power {
+            assert!((p - 1e4).abs() < 0.1, "rs={rs}: {p}");
+        }
+    }
+}

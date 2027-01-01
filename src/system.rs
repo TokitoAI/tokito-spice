@@ -255,14 +255,7 @@ fn load_with_terminals(
             if ac && k == b'q' {
                 semi::phase::stamp(d, &local, c.temp, tnom, &mut y)?;
             }
-            let reverse = if !ac && terminals.is_none() && k == b'd' {
-                stamp_deep_reverse_diode(d, &local, c.temp, tnom, &mut y)?
-            } else {
-                None
-            };
-            let r = if let Some(response) = reverse {
-                response
-            } else if d.internal > 0 {
+            let r = if d.internal > 0 {
                 semi::stamp_private(d, &local, c.temp, tnom, ac, &mut y)?
             } else if jac {
                 let lin = if ac {
@@ -665,44 +658,6 @@ fn diode_dc_damping((p, q): (usize, usize), x: &[f64], delta: &[f64]) -> f64 {
     } else {
         1.
     }
-}
-
-// Evaluate a reverse junction beyond the ordinary semiconductor voltage
-// guard through the existing unrestricted load at the actual node bias.
-fn stamp_deep_reverse_diode(
-    d: &Device,
-    v: &[f64],
-    temp: f64,
-    tnom: f64,
-    y: &mut Load,
-) -> Result<Option<semi::Response>, String> {
-    if !v.iter().any(|v| v.abs() > 1e6) || !v.iter().all(|v| v.is_finite()) {
-        return Ok(None);
-    }
-    let junction = match v {
-        [anode, cathode] | [_, cathode, anode] => anode - cathode,
-        _ => return Ok(None),
-    };
-    if !junction.is_finite() || junction > 0. || diode_dc_junction(d).is_none() {
-        return Ok(None);
-    }
-    let mut limits = semi::limit::Limits {
-        phase: semi::limit::Phase::Resume,
-        held: vec![semi::limit::Held::default()],
-        hfet_ratio: 0.,
-        tolerance: (0., 0.),
-        rate: 0.,
-        history: vec![],
-        inputs: vec![],
-    };
-    let (currents, charges) = semi::limit::stamp(d, 0, v, (temp, tnom), &mut limits, y)?;
-    Ok(Some(semi::Response {
-        currents,
-        track: vec![-charges[1]],
-        charges,
-        noise: vec![],
-        flicker: vec![],
-    }))
 }
 
 // A temporary conductance to ground can regularize a poorly conditioned
