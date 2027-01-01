@@ -399,14 +399,28 @@ fn spread(c: &mut Circuit, bias: &[f64]) -> Result<Vec<Spread>, String> {
 /// The latter set the roundoff estimates for F and Q.
 struct Sampling {
     mos1: Option<(Circuit, Vec<Device>)>,
-    /// Linear resistors whose AC current is evaluated directly in phasors.
-    ac_resistors: Vec<(usize, usize, f64)>,
+    /// Resistors whose current is evaluated directly in phasors.
+    resistors: Vec<(usize, usize, f64)>,
+    /// Voltage sources evaluated the same way: nodes and branch row.
+    sources: Vec<(usize, usize, usize)>,
     mos1_bias_g: Vec<Vec<Vec<f64>>>,
     /// Transistors whose forward transport is delayed by excess phase.
     delayed: Vec<semi::phase::disto::Delayed>,
     spread: Vec<Spread>,
     f: Vec<f64>,
+    /// Current terms without the projected MOS1 devices, whose DC current
+    /// never enters a product extracted from the phase derivative.
+    projected_f: Option<Vec<f64>>,
     q: Vec<f64>,
+}
+
+impl Sampling {
+    fn current_scale(&self, order: i32) -> &[f64] {
+        match &self.projected_f {
+            Some(f) if order > 1 => f,
+            _ => &self.f,
+        }
+    }
 }
 
 fn sampling(c: &Circuit, lin: &Linear, x0: &[f64], spread: Vec<Spread>) -> Sampling {
@@ -429,9 +443,11 @@ fn sampling(c: &Circuit, lin: &Linear, x0: &[f64], spread: Vec<Spread>) -> Sampl
     }
     Sampling {
         f,
+        projected_f: None,
         q,
         spread,
-        ac_resistors: Vec::new(),
+        resistors: Vec::new(),
+        sources: Vec::new(),
         mos1_bias_g: Vec::new(),
         mos1: None,
         delayed: Vec::new(),
@@ -611,6 +627,8 @@ fn level(
         );
         let mut mos_current = vec![0.0; mos_rows];
         let mut mos_derivative = vec![0.0; mos_rows];
+        // Terms cancelled in each derivative, which set its rounding noise.
+        let mut mos_terms = vec![0.0; mos_rows];
         if let Some((_, devices)) = split {
             let local = wave.point(x0, eps, &theta, mos1_im3);
             let tnom = c.options.get("tnom").copied().unwrap_or(27.);
@@ -623,14 +641,11 @@ fn level(
                     for (j, &row) in d.nodes.iter().enumerate().filter(|(_, row)| **row != 0) {
                         mos_current[row] += r.currents[j];
                         q[row] += r.charges[j];
-                        mos_derivative[row] += d
-                            .nodes
-                            .iter()
-                            .enumerate()
-                            .map(|(i, &col)| {
-                                (r.g[j][i] - sample.mos1_bias_g[index][j][i]) * slope[col]
-                            })
-                            .sum::<f64>();
+                        for (i, &col) in d.nodes.iter().enumerate() {
+                            let (g, g0) = (r.g[j][i], sample.mos1_bias_g[index][j][i]);
+                            mos_derivative[row] += (g - g0) * slope[col];
+                            mos_terms[row] += (g.abs() + g0.abs()) * slope[col].abs();
+                        }
                     }
                 } else {
                     let r = semi::evaluate(d, &v, c.temp, tnom)?;
@@ -656,19 +671,23 @@ fn level(
             let w = twiddle[p.rem_euclid(GRID as i64) as usize] * *sh;
             for i in 0..n {
                 let mut current = jz(f[i] - f0[i], 0.0);
+                let mut excursion = current.re.abs();
                 if mos1_derivative {
-                    current += if *order == 1 {
-                        jz(mos_current[i] - mos0[i], 0.0)
+                    if *order == 1 {
+                        current.re += mos_current[i] - mos0[i];
+                        excursion = current.re.abs();
                     } else {
                         // The nonlinear current's Fourier coefficient follows
                         // from its phase derivative by division by j*m[0].
-                        jz(0.0, -mos_derivative[i] / f64::from(m[0]))
-                    };
+                        let harmonic = f64::from(m[0]);
+                        current.im = -mos_derivative[i] / harmonic;
+                        excursion += mos_terms[i] / harmonic.abs();
+                    }
                 }
                 acc_t.0[i] += w * current;
                 let charge = q[i] - q0[i];
                 acc_t.1[i] += w * jz(charge, 0.0);
-                f_swing[i] = f_swing[i].max(current.re.abs() + current.im.abs());
+                f_swing[i] = f_swing[i].max(excursion);
                 q_swing[i] = q_swing[i].max(charge.abs());
             }
         }
@@ -677,6 +696,35 @@ fn level(
         let s = 1.0 / (points as f64 * eps.powi(*order));
         for v in acc_t.0.iter_mut().chain(acc_t.1.iter_mut()) {
             *v = scale(*v, s);
+        }
+    }
+    // These elements are linear, so only the fundamental sees them
+    // (Fourier factor 1/2 of the peak phasor). Their current must take part in
+    // the acceptance tests: where it cancels a device current, the error that
+    // matters is that of the remaining KCL sum.
+    for ((f, _), (tones, order, _)) in acc.iter_mut().zip(targets) {
+        if *order != 1 {
+            continue;
+        }
+        let x = &wave.first[tones.iter().position(|&n| n == 1).ok_or("missing tone")?];
+        for &(p, n, g) in &sample.resistors {
+            let i = scale(x[p] - x[n], 0.5 * g);
+            if p != 0 {
+                f[p] += i;
+            }
+            if n != 0 {
+                f[n] -= i;
+            }
+        }
+        for &(p, n, branch) in &sample.sources {
+            let i = scale(x[branch], 0.5);
+            if p != 0 {
+                f[p] += i;
+            }
+            if n != 0 {
+                f[n] -= i;
+            }
+            f[branch] += scale(x[p] - x[n], 0.5);
         }
     }
     Ok(Level {
@@ -701,8 +749,14 @@ fn agree(
         .zip(targets)
         .all(|((x, y), (_, order, _))| {
             [
-                (&x.0, &y.0, &sample.f, &a.f_swing, &b.f_swing),
-                (&x.1, &y.1, &sample.q, &a.q_swing, &b.q_swing),
+                (
+                    &x.0,
+                    &y.0,
+                    sample.current_scale(*order),
+                    &a.f_swing,
+                    &b.f_swing,
+                ),
+                (&x.1, &y.1, &sample.q[..], &a.q_swing, &b.q_swing),
             ]
             .into_iter()
             .all(|(u, v, dc, swing_a, swing_b)| {
@@ -756,8 +810,21 @@ fn extract(
     let sample_grid = |eps, phase, budget: &mut Budget<'_>| {
         level(sample, c, x0, wave, targets, eps, phase, budget)
     };
+    // The first kernel in the level-1 MOS IM3 waveform grows as e^2 with a
+    // first-order phasor, so at low gain it outruns the swing of order one.
+    // (Filter states never reach the MOS terminals.)
+    let kernel = if wave.tones == 2 && !wave.second.is_empty() && !sample.mos1_bias_g.is_empty() {
+        wave.first[0][1..nodes]
+            .iter()
+            .fold(0.0_f64, |m, z| m.max(z.abs()))
+    } else {
+        0.0
+    };
     for swing_v in SWING {
-        let eps0 = swing_v / ymax;
+        let mut eps0 = swing_v / ymax;
+        if kernel > 0.0 {
+            eps0 = eps0.min((swing_v / kernel).sqrt());
+        }
         if !eps0.is_finite() || eps0 <= 0.0 {
             return Err("Distortion: invalid extraction amplitude".into());
         }
@@ -790,7 +857,7 @@ fn extract(
                             // Even a row with zero DC bias incurs rounding
                             // when its varying terms are projected.
                             let size = if which == 0 {
-                                sample.f[i] + level.f_swing[i]
+                                sample.current_scale(*order)[i] + level.f_swing[i]
                             } else {
                                 sample.q[i] + level.q_swing[i]
                             };
@@ -858,15 +925,6 @@ fn extract(
                     continue;
                 }
                 let x = &wave.first[tones.iter().position(|&n| n == 1).ok_or("missing tone")?];
-                for &(p, n, g) in &sample.ac_resistors {
-                    let i = scale(x[p] - x[n], 0.5 * g);
-                    if p != 0 {
-                        f[p] += i;
-                    }
-                    if n != 0 {
-                        f[n] -= i;
-                    }
-                }
                 for d in &c.devices {
                     let Some(a) = d.analog.as_ref().filter(|a| a.linear_dynamic()) else {
                         continue;
@@ -1097,47 +1155,72 @@ pub(crate) fn run(
     let spread = spread(&mut local, &bias)?;
     crate::analog::distortion(&mut local);
     let lin = linearize_ac(&local, &bias)?;
-    // An AC-overridden resistor has only a linear incremental current.
-    // Extract it directly at the fundamental, keeping its DC drop out of
-    // the sampled residual and its AC conductance out of the noise estimate.
-    let mut ac_resistors = Vec::new();
-    for (d, original) in local.devices.iter_mut().zip(&c.devices) {
-        if let Some(g) = passive::ac_conductance(c, original) {
-            ac_resistors.push((d.nodes[0], d.nodes[1], g.recip().recip()));
-            d.value = f64::INFINITY;
-        }
-    }
-    let c = &local;
-    let mut sample = if ac_resistors.is_empty() {
-        sampling(c, &lin, &bias, spread)
-    } else {
-        sampling(c, &linearize(c, &bias)?, &bias, spread)
-    };
-    sample.ac_resistors = ac_resistors;
-    let nominal = c.options.get("tnom").copied().unwrap_or(27.);
-    sample.delayed = semi::phase::disto::prepare(&c.devices, &bias, c.temp, nominal)?;
     let mos1 = |d: &Device| {
         d.name.starts_with('m')
             && matches!(d.model.kind.as_str(), "nmos" | "pmos")
             && d.model.params.get("level").copied().unwrap_or(1.) == 1.
     };
-    if (ratio.is_some() || !sample.ac_resistors.is_empty()) && c.devices.iter().any(mos1) {
+    let any_mos1 = c.devices.iter().any(mos1);
+    let ac_override = c
+        .devices
+        .iter()
+        .any(|d| passive::ac_conductance(c, d).is_some());
+    // Large AC load resistance can make the drain swing exhaust the
+    // sampling range while the gate swing barely changes the DC
+    // channel current. Project the nonlinear phase derivative to
+    // retain small current changes in that case. The DC current of every other
+    // resistor would hide them in the same way, so extract those directly too.
+    let project = ac_override && any_mos1;
+    // An AC-overridden resistor has only a linear incremental current.
+    // Extract it directly at the fundamental, keeping its DC drop out of
+    // the sampled residual and its AC conductance out of the noise estimate.
+    let mut resistors = Vec::new();
+    for (d, original) in local.devices.iter_mut().zip(&c.devices) {
+        let g = match passive::ac_conductance(c, original) {
+            Some(g) => g.recip().recip(),
+            None if project && d.name.starts_with('r') => d.value.recip(),
+            None => continue,
+        };
+        resistors.push((d.nodes[0], d.nodes[1], g));
+        d.value = f64::INFINITY;
+    }
+    let c = &local;
+    let mut sample = if resistors.is_empty() {
+        sampling(c, &lin, &bias, spread)
+    } else {
+        sampling(c, &linearize(c, &bias)?, &bias, spread)
+    };
+    sample.resistors = resistors;
+    let nominal = c.options.get("tnom").copied().unwrap_or(27.);
+    sample.delayed = semi::phase::disto::prepare(&c.devices, &bias, c.temp, nominal)?;
+    if (ratio.is_some() || project) && any_mos1 {
         // A MOS contributes no branch-current unknowns. Keeping all
         // nodes preserves the numbering in this reduced device list.
         let mut other = c.clone();
         let (devices, rest): (Vec<_>, Vec<_>) = other.devices.into_iter().partition(mos1);
         other.devices = rest;
-        if !sample.ac_resistors.is_empty() {
-            // Large AC load resistance can make the drain swing exhaust the
-            // sampling range while the gate swing barely changes the DC
-            // channel current. Project the nonlinear phase derivative to
-            // retain small current changes in that case.
+        if project {
+            // A constant current has no harmonics, only rounding noise.
+            other
+                .devices
+                .retain(|d| !d.name.starts_with('i') || d.analog.is_some());
+            // The DC branch current of a source in series with a MOS would
+            // hide its products too. Grounding both terminals keeps the
+            // branch unknown for controlled sources that read it.
+            for d in &mut other.devices {
+                if let (true, None, Some(branch)) = (d.name.starts_with('v'), &d.analog, d.branch) {
+                    sample.sources.push((d.nodes[0], d.nodes[1], branch));
+                    d.nodes[..2].fill(0);
+                }
+            }
             for d in &devices {
                 let v: Vec<_> = d.nodes.iter().map(|&i| bias[i]).collect();
                 sample
                     .mos1_bias_g
                     .push(semi::evaluate_full(d, &v, c.temp, nominal)?.g);
             }
+            sample.projected_f =
+                Some(sampling(&other, &linearize(&other, &bias)?, &bias, Vec::new()).f);
         }
         sample.mos1 = Some((other, devices));
     }
