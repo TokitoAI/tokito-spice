@@ -290,6 +290,20 @@ impl Stamps {
             transposed: !self.transposed,
         }
     }
+    fn has_plain_ac_stamps(&self) -> bool {
+        !self.transposed
+            && self.lines.is_empty()
+            && self.hfet.is_empty()
+            && self.xfer.is_empty()
+            && self.lossy.is_empty()
+            && self.coupled.is_empty()
+    }
+
+    pub(super) fn reusable_ac_rows(&self) -> Option<&[Row<(f64, f64)>]> {
+        (!self.limits.bounded() && self.pivot.is_none() && self.has_plain_ac_stamps())
+            .then_some(&self.rows)
+    }
+
     pub(super) fn ac(
         &self,
         frequency: f64,
@@ -308,13 +322,7 @@ impl Stamps {
     ) -> Result<Vec<Z>, String> {
         let omega = std::f64::consts::TAU * frequency;
         let combine = |g, c| Z::new(g, c * omega);
-        if !self.transposed
-            && self.lines.is_empty()
-            && self.hfet.is_empty()
-            && self.xfer.is_empty()
-            && self.lossy.is_empty()
-            && self.coupled.is_empty()
-        {
+        if self.has_plain_ac_stamps() {
             if let Some(x) = self.replay(combine, &rhs, budget, order.as_deref_mut())? {
                 return Ok(x);
             }

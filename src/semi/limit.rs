@@ -692,7 +692,13 @@ fn tested(core: &Core) -> [Vec<usize>; 2] {
     };
     match &core.kind {
         Kind::Dio(_) => [ends(0, junction(core)), vec![]],
-        Kind::Bjt(m) => [ends(0, m.ci), ends(1, m.bi)],
+        Kind::Bjt(m) => {
+            // The substrate junction is not part of the tested currents. Its
+            // own row cancels it.
+            let mut rows = [ends(0, m.ci), ends(1, m.bi)];
+            rows[usize::from(!m.vertical)].extend(m.sub);
+            rows
+        }
         Kind::Jfet(m) => [ends(0, m.di), vec![1]],
         Kind::Mos(m) => [ends(0, m.di), vec![3]],
         Kind::Mos23(m) => [ends(0, m.di), vec![3]],
@@ -935,7 +941,15 @@ pub(crate) fn stamp(
     if asleep && matches!(core.kind, Kind::Dio(_) | Kind::Bjt(_)) {
         // The currents at zero have to hold at the node voltages too.
         held.at.clone_from(&at);
-        limited |= !(0..2).all(|k| agree(held.predicted(k, x), held.current[k], limits.tolerance));
+        // ngspice tests the currents of one of the parallel transistors.
+        let parallel = match &core.kind {
+            Kind::Bjt(m) => m.m,
+            _ => 1.,
+        };
+        limited |= !(0..2).all(|k| {
+            let [predicted, current] = [held.predicted(k, x), held.current[k]];
+            agree(predicted / parallel, current / parallel, limits.tolerance)
+        });
     }
     if matches!(core.kind, Kind::Bsim4(_)) {
         // A BSIM device tests the voltages of this load, not of its solution,

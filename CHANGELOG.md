@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- Solve eligible grounded resistive operating points directly and reuse
+  factors across eligible linear transient steps. Both paths support bounded
+  and unbounded runs and fall back to the general solver when their checks fail.
+- Reuse topology, precomputed linear Jacobian entries and band workspace for
+  eligible unbounded DC source sweeps. Rebuild and refactor the numerical
+  Jacobian for each Newton correction.
+  Reuse the sparse matrix layout for eligible unbounded AC sweeps and verify
+  each frequency solution against the original equations.
+- Preserve the DC bias when `.disto` uses a resistor's `ac=` value. Improve
+  the extraction of small harmonics and intermodulation products.
+- Use the general DC bias solve for `.sens` to avoid spurious derivatives
+  from roundoff at zero resistor voltage drop.
+- Check BJT startup convergence per transistor copy and exclude substrate
+  current from the collector or base convergence test it enters.
+- Evaluate derivatives only for the active pins of eligible unheated,
+  fully depleted BSIM3 SOI devices.
+- Record the completed stock bounded comparison against ngspice 47 at
+  `7cf6390`. All 13,867 full matches from `17cfde2` held across 14,204 eligible
+  cases. A serial baseline rerun reproduced all seven outcome changes.
+- Match both PD `RampVg2.cir` signals in a separate comparator alias check.
+  The stock comparison recorded a partial pass for this deck.
+- Verify that all five oversized decks refused by the bounded probe pass
+  the numerical comparison in a separate unbounded run at `b89822e`.
+
 - Add Newton iteration for eligible HICUM/L2 NPN models, with junction,
   breakdown and temperature-rise limiting and transient bias prediction.
 - Divide the HICUM/L2 substrate resistance `rsu` by the instance multiplier

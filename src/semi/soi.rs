@@ -870,6 +870,32 @@ impl Soi {
         gmin: f64,
         ac: bool,
     ) -> Out<N> {
+        // FD devices include a film return pin even when the input card
+        // lists four terminals. Preserve wider seeds from other callers.
+        if N > 5
+            && v.len() == 5
+            && self.mode == Film::Full
+            && self.heating.is_none()
+            && v.iter().all(|d| d.g[5..].iter().all(|&g| g == 0.))
+        {
+            let pins: [D<5>; 5] = std::array::from_fn(|j| D {
+                v: v[j].v,
+                g: std::array::from_fn(|k| v[j].g[k]),
+            });
+            let Out { i, q, track, src } =
+                Bias::new(self, None).eval(&pins, lam, noise, gmin, ac, None);
+            let widen = |d: D<5>| {
+                let mut g = [0.; N];
+                g[..5].copy_from_slice(&d.g);
+                D { v: d.v, g }
+            };
+            return Out {
+                i: i.into_iter().map(widen).collect(),
+                q: q.into_iter().map(widen).collect(),
+                track,
+                src,
+            };
+        }
         let rise = self.heating.as_ref().map(|h| v[h.node] - v[h.ambient]);
         Bias::new(self, rise).eval(v, lam, noise, gmin, ac, None)
     }
@@ -2414,7 +2440,44 @@ impl<'a, const N: usize> Bias<'a, N> {
 
 #[cfg(test)]
 mod tests {
+    use super::{build, Bias, Kind};
     use std::sync::atomic::AtomicBool;
+
+    #[test]
+    fn five_pin_evaluation_preserves_channel_derivatives() {
+        let c = crate::parse::parse(
+            &[
+                "m1 d g s 0 mm w=4u l=0.15u".into(),
+                ".model mm nmos(level=55 capmod=3)".into(),
+                ".op".into(),
+            ],
+            crate::Limits::Bounded,
+        )
+        .unwrap();
+        let core = build(&c.devices[0], 27., 27., "m1", true).unwrap();
+        let Kind::Soi(device) = &core.kind else {
+            panic!("expected SOI model");
+        };
+        for v in [[1.3, 1.1, 0.1, -0.2, 0.], [0.1, 1.1, 1.3, -0.2, 0.]] {
+            let mut pins = super::super::vars(&v);
+            for wider_seed in [0., 0.5] {
+                pins[1].g[5] = wider_seed;
+                let actual = device.eval(&pins, 1., false, core.gmin, false);
+                let expected =
+                    Bias::new(device, None).eval(&pins, 1., false, core.gmin, false, None);
+                assert_eq!(actual.track, expected.track);
+                for (actual, expected) in actual
+                    .i
+                    .iter()
+                    .chain(&actual.q)
+                    .zip(expected.i.iter().chain(&expected.q))
+                {
+                    assert_eq!(actual.v.to_bits(), expected.v.to_bits());
+                    assert_eq!(actual.g, expected.g);
+                }
+            }
+        }
+    }
 
     fn sample(deck: &str, name: &str, index: usize) -> f64 {
         let (plots, _) = crate::run(deck, &AtomicBool::new(false)).unwrap();

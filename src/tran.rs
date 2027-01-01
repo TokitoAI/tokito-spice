@@ -26,6 +26,8 @@
 
 use super::*;
 
+mod linear;
+
 /// Number of accepted charge points kept for the integration formulas.
 const HISTORY: usize = 8;
 /// Upper bound on attempted (accepted plus rejected) time steps.
@@ -317,66 +319,91 @@ fn truncation(
     qdot_n: &[f64],
     qdot_p: &[f64],
 ) -> f64 {
-    let mut limit = f64::INFINITY;
+    let error = StateError::new(s, order, old);
+    let mut least = f64::INFINITY;
     for j in 1..qn.len() {
-        let mut diff = [0.; 8];
-        diff[0] = qn[j];
-        for i in 1..=order + 1 {
-            diff[i] = hist[i - 1][j];
+        let mut q = [0.; POINTS];
+        q[0] = qn[j];
+        for (slot, past) in q[1..order + 2].iter_mut().zip(hist) {
+            *slot = past[j];
         }
-        if diff[..=order + 1].iter().all(|v| *v == 0.) {
+        if q.iter().all(|v| *v == 0.) {
             continue;
         }
         let volttol = s.abstol + s.reltol * qdot_n[j].abs().max(qdot_p[j].abs());
         let chargetol = s.reltol * qn[j].abs().max(hist[0][j].abs()).max(s.chgtol) / delta;
-        let tol = volttol.max(chargetol);
-        limit = limit.min(state_limit(s, order, old, diff, tol));
+        least = least.min(error.ratio(q, volttol.max(chargetol)));
     }
-    limit
+    error.step(least)
 }
 
 // MIFterr uses the same divided difference as CKTterr but estimates
 // the derivative from the trial state and most recent accepted state.
 fn analog_limit(s: &Settings, order: usize, old: &[f64; 7], states: &[[f64; 4]]) -> f64 {
-    let mut limit = f64::INFINITY;
+    let error = StateError::new(s, order, old);
+    let mut least = f64::INFINITY;
     for q in states {
         let delta = old[0];
         let rate = s.abstol + s.reltol * (q[0] - q[1]).abs() / delta;
         let charge = s.reltol * q[0].abs().max(q[1].abs()).max(s.chgtol) / delta;
-        let mut diff = [0.; 8];
-        diff[..4].copy_from_slice(q);
-        limit = limit.min(state_limit(s, order, old, diff, rate.max(charge)));
+        least = least.min(error.ratio(*q, rate.max(charge)));
     }
-    limit
+    error.step(least)
 }
-fn state_limit(s: &Settings, order: usize, old: &[f64; 7], mut diff: [f64; 8], tol: f64) -> f64 {
-    let factor = match s.method {
-        Method::Gear => GEAR_LTE[order - 1],
-        Method::Trapezoidal => TRAP_LTE[order - 1],
-    };
-    let mut dt = [0.; 8];
-    dt[..=order].copy_from_slice(&old[..=order]);
-    let mut k = order as isize;
-    loop {
-        for i in 0..=k as usize {
-            diff[i] = (diff[i] - diff[i + 1]) / dt[i];
+
+/// Charges in a divided difference of the highest order.
+const POINTS: usize = MAX_ORDER + 2;
+
+/// Truncation error of a charge at one order and set of steps.
+struct StateError {
+    order: usize,
+    factor: f64,
+    abstol: f64,
+    trtol: f64,
+    /// Time between the charges of each difference, by level.
+    spans: [[f64; POINTS]; POINTS],
+}
+
+impl StateError {
+    fn new(s: &Settings, order: usize, old: &[f64; 7]) -> Self {
+        let mut spans = [[0.; POINTS]; POINTS];
+        spans[0][..=order].copy_from_slice(&old[..=order]);
+        for level in 1..=order {
+            for i in 0..=order - level {
+                spans[level][i] = spans[level - 1][i + 1] + old[i];
+            }
         }
-        k -= 1;
-        if k < 0 {
-            break;
-        }
-        for i in 0..=k as usize {
-            dt[i] = dt[i + 1] + old[i];
+        Self {
+            order,
+            factor: match s.method {
+                Method::Gear => GEAR_LTE[order - 1],
+                Method::Trapezoidal => TRAP_LTE[order - 1],
+            },
+            abstol: s.abstol,
+            trtol: s.trtol,
+            spans,
         }
     }
-    let mut del = s.trtol * tol / s.abstol.max(factor * diff[0].abs());
-    del = match order {
-        1 => del,
-        2 => del.sqrt(),
-        3 => del.cbrt(),
-        n => (del.ln() / n as f64).exp(),
-    };
-    del
+
+    /// The allowed step to the power of the order, for the charges `q` with
+    /// the newest first. The caller takes the root of the smallest one.
+    #[inline]
+    fn ratio(&self, mut q: [f64; POINTS], tol: f64) -> f64 {
+        for (level, spans) in self.spans.iter().enumerate().take(self.order + 1) {
+            for i in 0..=self.order - level {
+                q[i] = (q[i] - q[i + 1]) / spans[i];
+            }
+        }
+        self.trtol * tol / self.abstol.max(self.factor * q[0].abs())
+    }
+
+    fn step(&self, ratio: f64) -> f64 {
+        if self.order == 1 {
+            ratio
+        } else {
+            ratio.sqrt()
+        }
+    }
 }
 
 fn is_source(d: &Device) -> bool {
@@ -700,6 +727,12 @@ fn integrate_with_listing(
     let mut follow = operating::Follow::new(&w, &x0)?;
     let tested0 = follow.as_ref().map_or_else(Vec::new, |f| f.charges());
     w.devices.iter_mut().for_each(|d| d.initial = None);
+    // Repeated steps of a linear circuit share their factors.
+    let mut linear = if follow.is_none() {
+        linear::Linear::new(&w, &x0, budget)?
+    } else {
+        None
+    };
     let mut tested = Integrator::new(set.method, tested0);
     let mut rows = Integrator::new(set.method, q0);
     let mut terminals = Integrator::new(set.method, terminal_q0);
@@ -848,7 +881,17 @@ fn integrate_with_listing(
             let hist = rows.history(&ag, order);
             let mut retry = (delta / 8., 1);
             let tested_hist = tested.history(&ag, order);
-            let solved = if let Some(f) = &mut follow {
+            let fast = match &mut linear {
+                Some(l) => l.step(&w, &x, ag[0], &hist, budget)?,
+                None => None,
+            };
+            if fast.is_none() {
+                // Factors that failed once would cost every later step twice.
+                linear = None;
+            }
+            let solved = if let Some(xn) = fast {
+                Ok(xn)
+            } else if let Some(f) = &mut follow {
                 let phase = if first {
                     semi::limit::Phase::Resume
                 } else {
@@ -891,7 +934,7 @@ fn integrate_with_listing(
                         order = 1;
                         continue;
                     }
-                    let crossing = if follow.is_some() {
+                    let crossing = if follow.is_some() || linear.is_some() {
                         None
                     } else {
                         switch::crossing(&w, &x, &xn)?
@@ -923,79 +966,92 @@ fn integrate_with_listing(
                             continue;
                         }
                     }
-                    let (mut trial, terminal_q) = system::transient_response(&w, &xn, keep_sparse)?;
-                    let qn = if keep_sparse {
-                        trial.q.clone()
+                    let (trial, qn, terminal_q) = if let Some(l) = &linear {
+                        let (qn, terminal_q) = l.charges(&w, &xn)?;
+                        (None, qn, terminal_q)
                     } else {
-                        std::mem::take(&mut trial.q)
+                        let (mut y, terminal_q) = system::transient_response(&w, &xn, keep_sparse)?;
+                        if keep_sparse {
+                            let qn = y.q.clone();
+                            (Some(y), qn, terminal_q)
+                        } else {
+                            (None, std::mem::take(&mut y.q), terminal_q)
+                        }
                     };
                     let terminal_i =
                         Integrator::derivative(ag[0], &terminal_q, &terminals.history(&ag, order));
                     finite(&terminal_i, "terminal charge derivative")?;
                     let qdot = Integrator::derivative(ag[0], &qn, &hist);
                     finite(&qdot, "charge derivative")?;
-                    let done = |next: f64, next_order: usize| Step {
-                        load: keep_sparse.then_some(trial),
-                        terminal_q: terminal_q.clone(),
-                        terminal_i: terminal_i.clone(),
-                        t: t_new,
-                        x: xn.clone(),
-                        q: qn.clone(),
-                        qdot: qdot.clone(),
-                        ag,
-                        tested: tested_hist.clone(),
-                        used_order: order,
-                        next_delta: next,
-                        next_order,
-                    };
-                    if first {
-                        // ngspice does not estimate the error of the first point.
-                        break done(delta, order);
-                    }
-                    let bound = lines.limit(&w, &xn, t_new, &delta_old);
-                    let bound = olines
-                        .as_ref()
-                        .map_or(bound, |l| bound.min(l.limit(&w, &xn, t_new)));
-                    let bound = match &follow {
-                        Some(f) => bound.min(switch::limit(&w, f.switches(), &x, &xn, delta)?),
-                        None => bound,
-                    };
-                    let analog = crate::analog::trial(&w, &xn)?;
-                    let lte = |o: usize| {
-                        let carrier = if numerical_transport {
-                            crate::cider::carrier_limit(
-                                &w,
-                                o,
-                                set.method == Method::Trapezoidal,
-                                &delta_old,
-                                &qn,
-                                &rows.q,
-                            )
-                        } else {
-                            f64::INFINITY
+                    // ngspice does not estimate the error of the first point.
+                    let mut next = first.then_some((delta, order));
+                    let mut limit = delta;
+                    if !first {
+                        let bound = lines.limit(&w, &xn, t_new, &delta_old);
+                        let bound = olines
+                            .as_ref()
+                            .map_or(bound, |l| bound.min(l.limit(&w, &xn, t_new)));
+                        let bound = match &follow {
+                            Some(f) => bound.min(switch::limit(&w, f.switches(), &x, &xn, delta)?),
+                            None => bound,
                         };
-                        truncation(
-                            &set,
-                            o,
-                            delta,
-                            &delta_old,
-                            &terminal_q,
-                            &terminals.q,
-                            &terminal_i,
-                            &terminals.qdot,
-                        )
-                        .min(carrier)
-                        .min(analog_limit(&set, o, &delta_old, &analog))
-                        .min(bound)
-                    };
-                    let mut limit = (2. * delta).min(lte(order));
-                    if limit > 0.9 * delta {
-                        let mut next_order = order;
-                        if order == 1 && set.max_order > 1 {
-                            limit = (2. * delta).min(lte(2));
-                            next_order = if limit <= 1.05 * delta { 1 } else { 2 };
+                        let analog = if linear.is_some() {
+                            Vec::new()
+                        } else {
+                            crate::analog::trial(&w, &xn)?
+                        };
+                        let lte = |o: usize| {
+                            let carrier = if numerical_transport {
+                                crate::cider::carrier_limit(
+                                    &w,
+                                    o,
+                                    set.method == Method::Trapezoidal,
+                                    &delta_old,
+                                    &qn,
+                                    &rows.q,
+                                )
+                            } else {
+                                f64::INFINITY
+                            };
+                            truncation(
+                                &set,
+                                o,
+                                delta,
+                                &delta_old,
+                                &terminal_q,
+                                &terminals.q,
+                                &terminal_i,
+                                &terminals.qdot,
+                            )
+                            .min(carrier)
+                            .min(analog_limit(&set, o, &delta_old, &analog))
+                            .min(bound)
+                        };
+                        limit = (2. * delta).min(lte(order));
+                        if limit > 0.9 * delta {
+                            let mut next_order = order;
+                            if order == 1 && set.max_order > 1 {
+                                limit = (2. * delta).min(lte(2));
+                                next_order = if limit <= 1.05 * delta { 1 } else { 2 };
+                            }
+                            next = Some((limit, next_order));
                         }
-                        break done(limit, next_order);
+                    }
+                    if let Some((next_delta, next_order)) = next {
+                        break Step {
+                            load: trial,
+                            terminal_q,
+                            terminal_i,
+                            t: t_new,
+                            x: xn,
+                            q: qn,
+                            qdot,
+                            ag,
+                            tested: tested_hist,
+                            used_order: order,
+                            next_delta,
+                            next_order,
+                        };
                     }
                     budget.context.progress.rejected += 1;
                     count!("lte_retry");
@@ -1055,8 +1111,10 @@ fn integrate_with_listing(
             devs.accept(dq, displacement.clone());
         }
         corners.predict(&w, &x, min_break);
-        crate::analog::accept(&mut w, &step.x)?;
-        semi::accept_meyer(&mut w, &step.x)?;
+        if linear.is_none() {
+            crate::analog::accept(&mut w, &step.x)?;
+            semi::accept_meyer(&mut w, &step.x)?;
+        }
         if let Some(f) = &mut follow {
             f.accept(&w, &step.x);
             for (d, state) in w.devices.iter_mut().zip(f.switches()) {
@@ -1075,7 +1133,7 @@ fn integrate_with_listing(
         }
         accepted_load = step.load;
         x = step.x;
-        if follow.is_none() {
+        if follow.is_none() && linear.is_none() {
             switch::accept(&mut w, &x)?;
         }
         t = step.t;
@@ -1111,6 +1169,8 @@ fn integrate_with_listing(
             plan.record(&w, &mut plot, t, &x, || {
                 let mut currents = if let Some(y) = accepted_load.as_mut() {
                     std::mem::take(&mut y.currents)
+                } else if let Some(l) = &linear {
+                    l.currents(&w, &x)
                 } else {
                     currents(&w, &x)?
                 };
@@ -1132,7 +1192,9 @@ fn integrate_with_listing(
                 break;
             }
         }
-        semi::accept_soi(&mut w, &x);
+        if linear.is_none() {
+            semi::accept_soi(&mut w, &x);
+        }
     }
     random.finish(stream);
     if plot.x.is_empty() {

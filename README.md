@@ -89,19 +89,19 @@ The [reference methodology](https://github.com/TokitoAI/tokito-spice/blob/main/t
 explains the independently computed ngspice results, tolerances and
 interpolation rules. Running these tests requires no ngspice installation.
 
-### Tokito SPICE and ngspice 42
+### Tokito SPICE and ngspice 47
 
-![Median wall time, CPU time and peak resident memory for four circuits](https://raw.githubusercontent.com/TokitoAI/tokito-spice/main/benchmarks/results/comparison.svg)
+![Median wall time, CPU time and peak resident memory for four circuits](benchmarks/results/comparison.svg)
 
-All 20 paired runs met the numerical tolerances. Tokito used less peak
-resident memory on all four circuits. ngspice finished the diode sweep and
-RC transient much faster. The grid operating point was close on this host.
-These measurements include process startup and ASCII output.
+Tokito recorded lower median wall time, CPU time and peak resident memory
+on all four synthetic circuits in this run. All 60 measured pairs met
+the numerical tolerances. The measurements include process startup and
+ASCII output and cover one host, one size per circuit and the recorded
+engine builds.
 
-[Reproduce the benchmark](https://github.com/TokitoAI/tokito-spice/tree/main/benchmarks)
-or inspect the [raw measurements](https://github.com/TokitoAI/tokito-spice/blob/main/benchmarks/results/measurements.csv).
-A separate [validation harness](https://github.com/TokitoAI/tokito-spice/tree/main/validation)
-compares decks from a local ngspice source checkout.
+See the [benchmark setup and medians](benchmarks/README.md), the
+[raw measurements](benchmarks/results/measurements.csv), and the
+[validation harness](validation/README.md) for other circuits and analyses.
 
 ## Contributing
 

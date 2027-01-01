@@ -1,6 +1,9 @@
 //! Modified nodal equations F(x) + dQ(x)/dt = 0. Branch currents enter
 //! the first terminal. Inductor rows use negative flux for this orientation.
 use super::*;
+mod dc;
+mod resistive;
+pub(super) use dc::DcSweep;
 type Pair = (Vec<f64>, Vec<f64>);
 pub(crate) struct Load {
     pub(crate) sparse: Option<sparse::Stamps>,
@@ -636,6 +639,21 @@ pub(super) fn iterate(
     iterate_with_load(c, initial, alpha, history, shunt, limit, budget, None, None)
 }
 
+pub(super) fn dc_sweep_continuation(
+    c: &Circuit,
+    seed: &[f64],
+    budget: &mut Budget<'_>,
+    order: Option<&mut sparse::Order<f64>>,
+    fast: Option<&mut DcSweep>,
+) -> Result<Vec<f64>, String> {
+    if let Some(fast) = fast {
+        if let Some(state) = fast.solve(c, seed, budget)? {
+            return Ok(state);
+        }
+    }
+    dc_continuation(c, seed, budget, order)
+}
+
 // A DC sweep can reuse the same sparse order between accepted points.
 // Keep the continuation tolerance and fallback distinct from transient solves.
 pub(super) fn dc_continuation(
@@ -687,6 +705,34 @@ pub(super) fn transient_newton(
     )
 }
 
+struct NewtonLimits {
+    rel: f64,
+    abs: f64,
+    volt: f64,
+    iterations: usize,
+}
+
+impl NewtonLimits {
+    fn new(c: &Circuit, limit: &str) -> Self {
+        let option = |name, default| c.options.get(name).copied().unwrap_or(default);
+        Self {
+            rel: option("reltol", 1e-8),
+            abs: option("abstol", 1e-12),
+            volt: option("vntol", 1e-9),
+            // ngspice NIiter floors ITL1, ITL2 and ITL4 independently.
+            iterations: option(limit, 100.).clamp(100., 1000.) as usize,
+        }
+    }
+
+    fn residual(&self, i: usize, nodes: usize, value: f64, scale: f64) -> bool {
+        value.abs() <= (if i < nodes { self.abs } else { self.volt }) + self.rel * scale
+    }
+
+    fn update(&self, i: usize, nodes: usize, x: f64, delta: f64) -> bool {
+        delta.abs() <= self.rel * x.abs() + if i < nodes { self.volt } else { self.abs }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn iterate_with_load(
     c: &Circuit,
@@ -704,15 +750,8 @@ fn iterate_with_load(
     }
     let mut x = initial.to_vec();
     let size = c.size();
-    let tol = |name: &str, default: f64| c.options.get(name).copied().unwrap_or(default);
-    let rel = tol("reltol", 1e-8);
-    let abs = tol("abstol", 1e-12);
-    let volt = tol("vntol", 1e-9);
-    // NIiter in ngspice 47 enforces a floor of 100 on all three
-    // iteration limits. ITL1 does not override ITL2 or ITL4. Cutting
-    // off a transient solve too early can trigger an unnecessary step
-    // rejection, dropping the integration order and changing edge times.
-    let iterations = tol(limit, 100.).clamp(100., 1000.) as usize;
+    let tol = NewtonLimits::new(c, limit);
+    let iterations = tol.iterations;
     let large = sparse::selected(c);
     // Device reductions and shunts need mutable combined rows.
     let stream_stamps = large
@@ -770,7 +809,7 @@ fn iterate_with_load(
                     scale += (coeff * x[j]).abs();
                 }
             }
-            residual_ok &= r.abs() <= (if i < c.nodes.len() { abs } else { volt }) + rel * scale;
+            residual_ok &= tol.residual(i, c.nodes.len(), r, scale);
         }
         #[cfg(feature = "profile")]
         crate::profile::residual(&rhs);
@@ -809,9 +848,10 @@ fn iterate_with_load(
         let update_ok = delta
             .iter()
             .enumerate()
-            .all(|(i, v)| v.abs() <= rel * x[i].abs() + if i < c.nodes.len() { volt } else { abs });
+            .all(|(i, &v)| tol.update(i, c.nodes.len(), x[i], v));
         if residual_ok && update_ok && alpha != 0. {
-            residual_ok = analog::converged(c, &x, &delta, tol("reltol", 1e-3), abs);
+            let analog_rel = c.options.get("reltol").copied().unwrap_or(1e-3);
+            residual_ok = analog::converged(c, &x, &delta, analog_rel, tol.abs);
         }
         // Limit changes across nonlinear junctions, not the common mode.
         let mut factor = c.mixed.damping(c.time, &x, &delta);
@@ -868,22 +908,39 @@ fn iterate_with_load(
 /// The operating point. When no method finds one, the end of a short transient
 /// takes its place, as in ngspice.
 pub(crate) fn solve(c: &Circuit, budget: &mut Budget<'_>) -> Result<Vec<f64>, String> {
-    located(c, budget, true).map_err(|e| budget.numerical(e))
+    located(c, budget, BiasMode::Fast).map_err(|e| budget.numerical(e))
+}
+
+/// Sensitivity differentiates device residuals at this point, where even a
+/// roundoff-sized voltage drop from the resistive fast path affects a partial.
+pub(crate) fn sensitivity_bias(c: &Circuit, budget: &mut Budget<'_>) -> Result<Vec<f64>, String> {
+    located(c, budget, BiasMode::General).map_err(|e| budget.numerical(e))
 }
 
 /// The operating point that a transient starts from, with the errors that
 /// ngspice leaves in it.
 pub(super) fn starting_point(c: &Circuit, budget: &mut Budget<'_>) -> Result<Vec<f64>, String> {
-    located(c, budget, false).map_err(|e| budget.numerical(e))
+    located(c, budget, BiasMode::Transient).map_err(|e| budget.numerical(e))
 }
 
-fn located(c: &Circuit, budget: &mut Budget<'_>, polish: bool) -> Result<Vec<f64>, String> {
+enum BiasMode {
+    Fast,
+    General,
+    Transient,
+}
+
+fn located(c: &Circuit, budget: &mut Budget<'_>, mode: BiasMode) -> Result<Vec<f64>, String> {
     budget.phase(crate::Phase::Bias)?;
     timed!("bias");
+    if matches!(mode, BiasMode::Fast) {
+        if let Some(x) = resistive::solve(c, budget)? {
+            return Ok(x);
+        }
+    }
     let zero = vec![0.; c.size()];
     let mut start = zero.clone();
     match operating::search(c, budget)? {
-        operating::Found::Point(x) if !polish => return Ok(x),
+        operating::Found::Point(x) if matches!(mode, BiasMode::Transient) => return Ok(x),
         operating::Found::Point(x) => {
             if let Ok(x) = newton(c, &x, 0., &zero, budget) {
                 return Ok(x);
@@ -1076,14 +1133,17 @@ mod soi_tests {
         )
         .unwrap();
         let before = b.work;
-        located(&c, &mut b, true).unwrap();
+        located(&c, &mut b, BiasMode::Fast).unwrap();
         assert!(!b.notes.is_empty());
         assert_eq!(b.context.progress.time, None);
         // The last work charge belongs to the optional Newton polish.
         let mut limited = new_budget(&flag);
         limited.context.running = true;
         limited.work = before - b.work - 1;
-        assert_eq!(located(&c, &mut limited, true).unwrap_err(), WORK_LIMIT);
+        assert_eq!(
+            located(&c, &mut limited, BiasMode::Fast).unwrap_err(),
+            WORK_LIMIT
+        );
         assert!(!limited.notes.is_empty());
     }
 

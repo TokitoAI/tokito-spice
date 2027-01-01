@@ -2,9 +2,9 @@
   "cpu": "Intel(R) Xeon(R) CPU @ 2.20GHz",
   "machine": "x86_64",
   "kernel": "7.0.0-1021-gcp",
-  "available_cpus": 4,
+  "available_cpus": 1,
   "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
-  "ngspice": "******\n** ngspice-42 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2023, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Sun Mar 31 20:15:14 UTC 2024\n******",
-  "measured_trials": 5,
+  "ngspice": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Tue Dec 22 10:11:35 UTC 2026\n******",
+  "measured_trials": 15,
   "warmup_pairs_per_case": 1
 }

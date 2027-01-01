@@ -1,5 +1,6 @@
 use super::*;
 use matrix::Z;
+mod ac_solver;
 
 pub(crate) fn output(c: &Circuit, spec: &str) -> Result<(usize, usize), String> {
     let inner = spec
@@ -439,8 +440,14 @@ impl ReadPlan {
         Ok(())
     }
 }
+#[derive(Default)]
+struct DcContinuation {
+    order: Option<sparse::Order<f64>>,
+    sweep: Option<system::DcSweep>,
+}
+
 fn sample(
-    order: Option<&mut sparse::Order<f64>>,
+    continuation: &mut DcContinuation,
     plan: &mut ReadPlan,
     c: &Circuit,
     p: &mut Plot,
@@ -451,10 +458,25 @@ fn sample(
     // A sweep follows the solution branch from its preceding accepted point.
     // Restore the complete DC convergence procedure if continuation fails.
     let state = if let Some(seed) = previous {
-        system::dc_continuation(c, seed, b, order).or_else(|_| {
+        system::dc_sweep_continuation(
+            c,
+            seed,
+            b,
+            continuation.order.as_mut(),
+            continuation.sweep.as_mut(),
+        )
+        .or_else(|_| {
             b.tick(1)?;
             solve(c, b)
         })?
+    } else if let Some(state) = continuation
+        .sweep
+        .as_mut()
+        .map(|fast| fast.zero_bias(c, b))
+        .transpose()?
+        .flatten()
+    {
+        state
     } else {
         solve(c, b)?
     };
@@ -479,7 +501,15 @@ pub(crate) fn operating(
         ReadPlan::default().record(&w, &mut p, 0., &x, || currents(&w, &x))?;
         b.output(p.traces.len() + 1)?;
     } else {
-        let state = sample(None, &mut ReadPlan::default(), c, &mut p, 0., None, b)?;
+        let state = sample(
+            &mut DcContinuation::default(),
+            &mut ReadPlan::default(),
+            c,
+            &mut p,
+            0.,
+            None,
+            b,
+        )?;
         semi::vdmos::Soa::default().check(c, &state, report)?;
     }
     Ok(p)
@@ -530,12 +560,31 @@ pub(crate) fn ac(c: &Circuit, args: &[String], b: &mut Budget<'_>) -> Result<Plo
     over_frequencies(c, grid, |c, grid| ac_grid(c, grid, b))
 }
 
+// Short grids keep the ordinary elimination to avoid ordering overhead.
+const MIN_REUSABLE_AC_POINTS: usize = 5;
+
+fn reusable_ac(
+    c: &Circuit,
+    points: usize,
+    stamps: Option<&sparse::Stamps>,
+    b: &mut Budget<'_>,
+) -> Result<Option<ac_solver::Solver>, String> {
+    if points < MIN_REUSABLE_AC_POINTS || b.limits.bounded() || c.mixed.active() {
+        return Ok(None);
+    }
+    match stamps.and_then(sparse::Stamps::reusable_ac_rows) {
+        Some(rows) => ac_solver::Solver::build(rows, b),
+        None => Ok(None),
+    }
+}
+
 fn ac_grid(c: &Circuit, grid: Vec<f64>, b: &mut Budget<'_>) -> Result<Plot, String> {
     timed!("ac");
     let bias = solve(c, b)?;
-    let sparse = (sparse::selected(c))
+    let sparse = sparse::selected(c)
         .then(|| sparse_ac(c, &bias))
         .transpose()?;
+    let mut fast = reusable_ac(c, grid.len(), sparse.as_ref(), b)?;
     let l = sparse
         .is_none()
         .then(|| linearize_ac(c, &bias))
@@ -568,18 +617,30 @@ fn ac_grid(c: &Circuit, grid: Vec<f64>, b: &mut Budget<'_>) -> Result<Plot, Stri
     for f in grid {
         b.context.progress.frequency = Some(f);
         b.phase(Phase::Sweep)?;
-        let state = if let Some(stamps) = &sparse {
-            stamps.ac_ordered(f, rhs.clone(), b, order.as_mut())
-        } else {
-            b.tick(c.size().saturating_pow(3))?;
-            let y = try_ac_matrix(l.as_ref().ok_or("Missing AC Jacobian")?, f, b)?;
-            matrix::complex_in(&y, &rhs, b)
-        }
-        .map_err(|e| b.numerical(e))?;
+        let fast_state = match &mut fast {
+            Some(solver) => solver.solve(std::f64::consts::TAU * f, &rhs, b)?,
+            None => None,
+        };
+        let ordinary_state;
+        let state = match fast_state {
+            Some(x) => x,
+            None => {
+                fast = None;
+                ordinary_state = if let Some(stamps) = &sparse {
+                    stamps.ac_ordered(f, rhs.clone(), b, order.as_mut())
+                } else {
+                    b.tick(c.size().saturating_pow(3))?;
+                    let linear = l.as_ref().ok_or("Missing AC Jacobian")?;
+                    try_ac_matrix(linear, f, b).and_then(|y| matrix::complex_in(&y, &rhs, b))
+                }
+                .map_err(|e| b.numerical(e))?;
+                &ordinary_state
+            }
+        };
         b.context.progress.done += 1;
         p.x.push(f);
         for (tr, probe) in p.traces.chunks_exact_mut(2).zip(&indices) {
-            let z = probe.evaluate(&state, f);
+            let z = probe.evaluate(state, f);
             tr[0].values.push(z.abs());
             tr[1].values.push(z.arg().to_degrees());
         }
@@ -764,12 +825,17 @@ pub(crate) fn dc(
         if let (Some(o), Some(v)) = (&outer, setting) {
             o.set(&mut c, v, b, binding)?;
         }
+        let sweep = matches!(inner.name.as_bytes().first(), Some(b'v' | b'i'))
+            .then(|| system::DcSweep::new(&c, b))
+            .transpose()?
+            .flatten();
         let mut previous = None;
-        let mut order = if !b.limits.bounded() && inner.name != "temp" && sparse::selected(&c) {
+        let order = if !b.limits.bounded() && inner.name != "temp" && sparse::selected(&c) {
             sparse::Order::new()
         } else {
             None
         };
+        let mut continuation = DcContinuation { order, sweep };
         let mut plan = ReadPlan::default();
         let mut count = 0;
         for point in inner.points() {
@@ -791,7 +857,7 @@ pub(crate) fn dc(
                 plan = ReadPlan::default();
             }
             let state = sample(
-                order.as_mut(),
+                &mut continuation,
                 &mut plan,
                 &c,
                 &mut p,
