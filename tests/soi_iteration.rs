@@ -1,0 +1,251 @@
+//! Sampled ngspice 47 batch transient waveforms (default solver options).
+//! Compare at the recorded physical times, including the first step and both edges.
+use std::sync::atomic::AtomicBool;
+use tokito_spice::{run_with_progress, Plot};
+
+type Sample<const N: usize = 4> = (f64, [f64; N]);
+
+const FD_MODELS: &str = r#".model n1 nmos(level=55 capmod=3 tox=4.5n tsi=50n tbox=80n vth0=.5 k1=.5
++ u0=350 cgso=.1n cgdo=.1n)
+.model p1 pmos(level=55 capmod=3 tox=4.5n tsi=50n tbox=80n vth0=-.5 k1=.5 u0=150 cgso=.1n cgdo=.1n)
+"#;
+
+const PD_MODELS: &str = r#".model n1 nmos(level=57 tnom=27 tox=4.5e-09 tsi=.0000001 tbox=8e-08 mobmod=0
++ capmod=2 shmod=0 paramchk=0 wint=0 lint=-2e-08 vth0=.42 k1=.49 k2=.1 k3=0 k3b=2.2 nlx=2e-7 dvt0=10
++ dvt1=.55 dvt2=-1.4 dvt0w=0 dvt1w=0 dvt2w=0 nch=4.7e+17 nsub=-1e+15 ngate=1e+20 agidl=1e-15 bgidl=1e9
++ ngidl=1.1 ndiode=1.13 ntun=14.0 nrecf0=2.5 nrecr0=4 vrec0=1.2 ntrecf=.1 ntrecr=.2 isbjt=1e-4 isdif=1e-5
++ istun=2e-5 isrec=4e-2 xbjt=.9 xdif=.9 xrec=.9 xtun=0.01 ahli=1e-9 lbjt0=0.2e-6 ln=2e-6 nbjt=.8 ndif=-1
++ aely=1e8 vabjt=0 u0=352 ua=1.3e-11 ub=1.7e-18 uc=-4e-10 w0=1.16e-06 ags=.25 a1=0 a2=1 b0=.01 b1=10
++ rdsw=0 prwg=0 prwb=-.2 wr=1 rbody=1e0 rbsh=0.0 a0=1.4 keta=0.1 ketas=0.2 vsat=135000 dwg=0 dwb=0
++ alpha0=1e-8 beta0=0 beta1=0.05 beta2=0.07 vdsatii0=.8 esatii=1e7 voff=-.14 nfactor=.7 cdsc=.00002
++ cdscb=0 cdscd=0 cit=0 pclm=2.9 pvag=12 pdiblc1=.18 pdiblc2=.004 pdiblcb=-.234 drout=.2 delta=.01
++ eta0=.05 etab=0 dsub=.2 clc=.0000001 cle=.6 cf=1e-20 ckappa=.6 cgdl=1e-20 cgsl=1e-20 kt1=-.3 kt1l=0
++ kt2=.022 ute=-1.5 ua1=4.31e-09 ub1=-7.61e-18 uc1=-5.6e-11 prt=760 at=22400 cgso=1e-10 cgdo=1e-10
++ cjswg=1e-12 tt=3e-10 asd=0.3 csdesw=1e-12 tcjswg=1e-4 mjswg=.5 pbswg=1)
+.model p1 pmos(level=57 tnom=27 tox=4.5e-09 tsi=.0000001 tbox=8e-08 mobmod=2 capmod=2 shmod=0 wint=0
++ lint=-2e-08 vth0=-.42 k1=.49 k2=.1 k3=0 k3b=2.2 nlx=2e-07 dvt0=10 dvt1=.55 dvt2=-1.4 dvt0w=0 dvt1w=0
++ dvt2w=0 nch=4.7e+17 nsub=-1e+15 ngate=1e+20 agidl=1e-16 bgidl=1e9 ngidl=1.1 ndiode=1.13 ntun=14.0
++ nrecf0=2.5 nrecr0=4 vrec0=1.2 ntrecf=.1 ntrecr=.2 isbjt=1e-4 isdif=1e-5 istun=2e-5 isrec=4e-2 xbjt=.9
++ xdif=.9 xrec=.9 xtun=0.01 ahli=1e-9 lbjt0=0.2e-6 ln=2e-6 nbjt=.8 ndif=-1 aely=1e8 vabjt=0 u0=145
++ ua=1.3e-11 ub=1.7e-18 uc=-4e-10 w0=1.16e-06 ags=.25 a1=0 a2=1 b0=.01 b1=10 rdsw=350 prwg=0 prwb=-.2
++ wr=1 rbody=1e0 rbsh=0.0 a0=1.4 keta=0.1 ketas=0.2 vsat=75000 dwg=0 dwb=0 alpha0=1e-8 beta0=0 beta1=0.05
++ beta2=0.07 vdsatii0=1.6 esatii=1e7 voff=-.14 nfactor=.7 cdsc=.00002 cdscb=0 cdscd=0 cit=0 pclm=2.9
++ pvag=12 pdiblc1=.18 pdiblc2=.004 pdiblcb=-.234 drout=.2 delta=.01 eta0=.05 etab=0 dsub=.2 clc=.0000001
++ cle=.6 cf=1e-20 ckappa=.6 cgdl=1e-20 cgsl=1e-20 kt1=-.3 kt1l=0 kt2=.022 ute=-1.5 ua1=4.31e-09
++ ub1=-7.61e-18 uc1=-5.6e-11 prt=760 at=22400 cgso=1e-10 cgdo=1e-10 cjswg=1e-12 tt=3e-10 asd=0.3
++ csdesw=1e-12 tcjswg=1e-4 mjswg=.5 pbswg=1)
+"#;
+
+#[rustfmt::skip]
+const FD: &[Sample] = &[
+    (5.000000000e-14, [1.999999993258, 1.112330006745e-08, 1.999999996486, -1.872312244629e-11]),
+    (1.000000000e-13, [1.999999993258, 1.112330060426e-08, 1.999999996486, -1.872296168971e-11]),
+    (1.015000000e-10, [1.350948273010, -1.540628966180e-01, 1.977065581680, -3.428045720418e-04]),
+    (1.275000000e-10, [3.326648668242e-01, 3.013270222916e-01, 2.066671314211, -4.499755399905e-04]),
+    (1.575000000e-10, [9.844863190279e-02, 1.522919374716, 2.042810623278, -3.765094347657e-04]),
+    (2.025000000e-10, [7.322361275515e-03, 1.951397246244, 8.448126145342e-01, -1.892564097871e-06]),
+    (2.575000000e-10, [3.003075501520e-03, 1.985641071005, 7.270735844719e-02, -7.897518494637e-05]),
+    (5.505000000e-10, [6.846948552591e-01, 2.209302734419, 1.795339420630e-02, -3.443770957001e-04]),
+    (5.775000000e-10, [1.670380240884, 1.667335148659, -5.174007740038e-02, -4.217272315711e-04]),
+    (6.075000000e-10, [1.930617992858, 4.827975170463e-01, 2.044550591141e-02, -6.777431340833e-04]),
+    (7.525000000e-10, [1.999599364961, 2.191110970056e-03, 1.994230922166, -8.103260509239e-05]),
+    (9.425000000e-10, [1.999999956809, 1.989954005704e-07, 1.999999512803, -7.243328692365e-05]),
+    (1.800000000e-09, [1.999999695532, 1.545867763054e-06, 1.999996045124, -7.243851113982e-05]),
+];
+
+#[rustfmt::skip]
+const FD_VARIED: &[Sample] = &[
+    (4.000000000e-14, [1.699999993839, 8.663581665132e-09, 1.699999996834, -1.339803586952e-11]),
+    (8.000000000e-14, [1.699999993839, 8.663581998932e-09, 1.699999996834, -1.339798333266e-11]),
+    (1.000000000e-10, [1.977349184795, 2.117122428981e-02, 1.700888485079, 3.531215909687e-04]),
+    (1.300000000e-10, [1.093152527889, -1.679850687459e-01, 1.668989497428, -2.144191495415e-04]),
+    (1.580000000e-10, [4.247300674892e-01, 5.258880923608e-03, 1.728064848873, -3.978297944377e-04]),
+    (2.060000000e-10, [8.585356826689e-02, 1.239772967183, 1.806562778355, -3.012002105694e-04]),
+    (2.580000000e-10, [2.012901406950e-02, 1.651695637635, 8.522771198517e-01, -3.967977906798e-05]),
+    (5.490000000e-10, [9.434102717324e-01, 1.932827889099, 1.448262736122e-02, -2.808782842900e-04]),
+    (5.770000000e-10, [1.454905158037, 1.465568773960, -5.054823714183e-02, -2.719396669485e-04]),
+    (6.050000000e-10, [1.643160227524, 7.080384272949e-01, -1.160912963407e-01, -4.061648866451e-04]),
+    (7.490000000e-10, [1.697492736670, 1.496057185900e-02, 1.672094058946, -5.420980046259e-05]),
+    (9.380000000e-10, [1.948940966402, 4.617762634842e-03, 1.696734422369, 2.287622890945e-04]),
+    (9.500000000e-10, [1.486156079023, -9.005792004554e-02, 1.676688121535, -1.470121038613e-04]),
+];
+
+#[rustfmt::skip]
+const PD: &[Sample] = &[
+    (5.000000000e-14, [1.999999499782, 3.961269651742e-07, 1.999999499777, -1.150555166418e-08]),
+    (1.000000000e-13, [1.999999499782, 3.961269658959e-07, 1.999999499777, -1.150555139356e-08]),
+    (1.015000000e-10, [6.247199594331e-01, -7.722120764100e-04, 2.012501985230, -4.248548300675e-03]),
+    (1.297878394e-10, [4.902342210283e-02, 1.670924977278, 1.850843087814, -1.867936118841e-03]),
+    (1.597878394e-10, [1.528783562166e-03, 1.968977952110, 3.635385574829e-01, -2.016915877186e-04]),
+    (2.047878394e-10, [3.714534038611e-04, 1.998602762612, 6.141606346566e-03, -9.065858509772e-05]),
+    (2.597878394e-10, [1.964391082911e-06, 1.999991170236, 3.694023659326e-05, 7.755133120638e-05]),
+    (5.505000000e-10, [9.434197111196e-01, 2.185822921842, 9.608755764220e-03, -2.248539998977e-03]),
+    (5.775000000e-10, [1.910665252733, 8.111644661916e-01, -1.034124367626e-01, -3.204738365272e-03]),
+    (6.075000000e-10, [1.981283347917, 3.228584797673e-02, 9.272086404108e-01, -4.101486105938e-03]),
+    (7.525000000e-10, [1.999968500799, 1.195489683715e-04, 1.999740390840, -1.102553704871e-03]),
+    (9.425000000e-10, [1.999999873712, 8.000895207472e-08, 1.999999929934, -1.099854762583e-03]),
+    (1.800000000e-09, [1.999999923274, 7.078732605637e-08, 1.999999909007, -8.142000456842e-04]),
+];
+
+#[rustfmt::skip]
+const PD_VARIED: &[Sample] = &[
+    (4.000000000e-14, [1.699999650895, 2.392296299947e-07, 1.699999650893, -6.626858867209e-09]),
+    (8.000000000e-14, [1.699999650895, 2.392296296616e-07, 1.699999650893, -6.626857923520e-09]),
+    (1.000000000e-10, [1.790246098775, -1.084953318045e-02, 1.696147272442, 1.214766539624e-03]),
+    (1.300000000e-10, [3.400120829461e-01, 2.183100892304e-02, 1.726510922952, -3.305052918792e-03]),
+    (1.580000000e-10, [2.647010035240e-02, 1.188803376364, 1.739431857408, -1.751299051766e-03]),
+    (2.060000000e-10, [3.022368725636e-03, 1.671669408110, 1.335664525065e-01, 2.113247452809e-04]),
+    (2.580000000e-10, [2.927073155582e-04, 1.699172912376, 1.758167745134e-03, -4.385983918376e-04]),
+    (5.490000000e-10, [1.162311246432, 1.812424814504, -4.798580768306e-03, -1.837499278041e-03]),
+    (5.770000000e-10, [1.621109739188, 6.770429707746e-01, -1.148160822755e-01, -2.824049085854e-03]),
+    (6.050000000e-10, [1.665296457982, 7.646956404911e-02, 4.088397338814e-01, -3.750796355998e-03]),
+    (7.490000000e-10, [1.699762010942, 8.176940249937e-04, 1.698223290225, 1.961319178311e-04]),
+    (9.380000000e-10, [1.422892027843, -8.287800883815e-02, 1.683270973608, -1.911882533204e-03]),
+    (9.500000000e-10, [7.831297219776e-01, -1.822073804572e-01, 1.676464510081, -3.535639100375e-03]),
+];
+
+const PD_BODY: &[Sample<2>] = &[
+    (5.0000000000e-14, [4.0218837200e-01, 1.9999987066e+00]),
+    (1.0150000000e-10, [8.4558027958e-01, 2.3314561627e+00]),
+    (1.5978783942e-10, [6.2523764820e-01, 2.3231056832e+00]),
+    (2.5978783942e-10, [6.2359514219e-01, 2.3230843223e+00]),
+    (5.7750000000e-10, [2.9205805970e-01, 1.8837462444e+00]),
+    (6.0750000000e-10, [2.9348618538e-01, 1.9751619264e+00]),
+];
+
+const PD_VARIED_BODY: &[Sample<2>] = &[
+    (4.0000000000e-14, [3.7556452641e-01, 1.6999998254e+00]),
+    (1.0000000000e-10, [8.0752953514e-01, 1.7327199039e+00]),
+    (1.5800000000e-10, [6.4440198844e-01, 2.0545120017e+00]),
+    (2.5800000000e-10, [6.2166934271e-01, 2.0542091536e+00]),
+    (5.7700000000e-10, [2.9294453230e-01, 1.6026950529e+00]),
+    (6.0500000000e-10, [2.9369005090e-01, 1.6564446453e+00]),
+];
+
+fn inverter_chain(partial: bool, varied: bool) -> String {
+    let (delay, rise, fall, high, period, step, stop, supply, length, prefix) = if varied {
+        (
+            "74p", "42p", "68p", "351p", "830p", "4p", "950p", 1.7, ".29u", "malt",
+        )
+    } else {
+        (
+            "50p", "50p", "50p", "400p", "900p", "5p", "1.8n", 2., ".25u", "m",
+        )
+    };
+    let (wp, wn, load) = match (partial, varied) {
+        (false, false) => (4., 2., 20.),
+        (false, true) => (4.8, 2.3, 20.),
+        (true, false) => (20., 10., 100.),
+        (true, true) => (22., 12., 100.),
+    };
+    let mut deck = format!(
+        "SOI inverter chain\nvdd vdd 0 {supply}\nvin in 0 pulse(0 {supply} {delay} {rise} {fall} {high} {period})\n"
+    );
+    for (i, (input, output)) in [("in", "a"), ("a", "b"), ("b", "c")]
+        .into_iter()
+        .enumerate()
+    {
+        let n = i + 1;
+        deck.push_str(&format!(
+            "{prefix}{n}p {output} {input} vdd 0 p1 w={wp}u l={length}\n\
+             {prefix}{n}n {output} {input} 0 0 n1 w={wn}u l={length}\n"
+        ));
+    }
+    deck.push_str(&format!("cl c 0 {load}f\n"));
+    if partial {
+        deck.push_str(PD_MODELS);
+        deck.push_str(".options gmin=1e-15\n");
+    } else {
+        deck.push_str(FD_MODELS);
+    }
+    deck.push_str(".save v(a) v(b) v(c) i(vdd)\n");
+    if partial {
+        deck.push_str(&format!(".save v({prefix}1n#body) v({prefix}1p#body)\n"));
+    }
+    deck.push_str(&format!(".tran {step} {stop}\n.end\n"));
+    deck
+}
+
+fn compare(partial: bool, varied: bool, expected: &[Sample]) {
+    let mut rejected = 0;
+    let plot = run_with_progress(
+        &inverter_chain(partial, varied),
+        &AtomicBool::new(false),
+        |p| {
+            rejected = p.rejected;
+            Ok(())
+        },
+    )
+    .unwrap()
+    .0
+    .remove(0);
+    if partial && !varied {
+        assert!(
+            rejected > 0,
+            "the floating-body switching transient must exercise a retry"
+        );
+    }
+    assert!((plot.x[1] - expected[0].0).abs() < 1e-25, "first step");
+    compare_samples(
+        &plot,
+        ["v(a)", "v(b)", "v(c)", "i(vdd)"],
+        expected,
+        [1e-6, 1e-6, 1e-6, 1e-9],
+    );
+    if partial {
+        let (signals, samples) = if varied {
+            (["v(malt1n#body)", "v(malt1p#body)"], PD_VARIED_BODY)
+        } else {
+            (["v(m1n#body)", "v(m1p#body)"], PD_BODY)
+        };
+        compare_samples(&plot, signals, samples, [1e-6; 2]);
+    }
+}
+
+fn compare_samples<const N: usize>(
+    plot: &Plot,
+    signals: [&str; N],
+    expected: &[Sample<N>],
+    tolerance: [f64; N],
+) {
+    let traces = signals.map(|name| plot.traces.iter().find(|trace| trace.name == name).unwrap());
+    let mut worst = [0.0_f64; N];
+    for &(time, values) in expected {
+        assert!(
+            time <= *plot.x.last().unwrap() + 1e-24,
+            "reference time {time:e}"
+        );
+        let hi = plot.x.partition_point(|t| *t < time).min(plot.x.len() - 1);
+        let lo = hi - 1;
+        let fraction = (time - plot.x[lo]) / (plot.x[hi] - plot.x[lo]);
+        for (i, trace) in traces.iter().enumerate() {
+            let value = trace.values[lo] + fraction * (trace.values[hi] - trace.values[lo]);
+            assert!(value.is_finite(), "{} at {time:e}", trace.name);
+            worst[i] = worst[i].max((value - values[i]).abs());
+        }
+    }
+    for ((name, error), limit) in signals.into_iter().zip(worst).zip(tolerance) {
+        assert!(error < limit, "{name}: maximum absolute error {error:e}");
+    }
+    eprintln!("{signals:?}: maximum absolute errors {worst:?}");
+}
+
+#[test]
+fn fully_depleted_waveforms() {
+    compare(false, false, FD);
+}
+
+#[test]
+fn fully_depleted_waveforms_with_changed_geometry_bias_and_timing() {
+    compare(false, true, FD_VARIED);
+}
+
+#[test]
+fn partially_depleted_waveforms() {
+    compare(true, false, PD);
+}
+
+#[test]
+fn partially_depleted_waveforms_with_changed_geometry_bias_and_timing() {
+    compare(true, true, PD_VARIED);
+}

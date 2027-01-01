@@ -192,6 +192,14 @@ pub(super) struct Soi {
     rds: f64,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct Iteration {
+    pub(super) sign: f64,
+    /// Threshold in physical voltage, including the model polarity.
+    pub(super) threshold: f64,
+    pub(super) film: Option<usize>,
+}
+
 const BIN: &str = "nch nsub k1 k2 k1w1 k1w2 k3 k3b w0 nlx lpe0 lpeb vth0 dvt0 dvt1 dvt2 dvt0w dvt1w
     dvt2w u0 ua ub uc vsat a0 ags b0 b1 keta ketas a1 a2 rdsw prwg prwb wr dwg dwb
     nfactor voff eta0 etab dsub cit cdsc cdscb cdscd pclm pdiblc1 pdiblc2 pdiblcb drout
@@ -350,7 +358,8 @@ pub(super) fn build(
                     || matches!(
                         k.as_str(),
                         "l" | "w" | "m" | "off" | "nrd" | "nrs" | "bjtoff" | "$noise" | "delvto"
-                    )),
+                    )
+                    || matches!(k.as_str(), "icvds" | "icvgs" | "icvbs")),
             || format!("{label}: unsupported SOI instance parameter {k}"),
         )?;
     }
@@ -725,6 +734,14 @@ pub(super) fn build(
         vsat,
         rds,
     };
+    if dev.iteration().is_none() {
+        if let Some(key) = ["icvds", "icvgs", "icvbs"]
+            .into_iter()
+            .find(|k| d.params.contains_key(*k))
+        {
+            return Err(format!("{label}: unsupported SOI instance parameter {key}"));
+        }
+    }
     Ok(Core {
         nt,
         ni: owner.len() - nt,
@@ -843,6 +860,19 @@ impl Soi {
             );
         }
     }
+    pub(super) fn iteration(&self) -> Option<Iteration> {
+        (matches!(self.mode, Film::Full | Film::Partial)
+            && self.heating.is_none()
+            && self.contact.is_none()
+            && self.drain == 0
+            && self.source == 2)
+            .then_some(Iteration {
+                sign: self.sign,
+                threshold: self.sign * self.vt0,
+                film: self.body,
+            })
+    }
+
     // B3SOIPDtrunc estimates the local error from the independent body,
     // gate and drain charges. Source charge follows from charge conservation.
     pub(super) fn truncation_pins(&self) -> Option<[usize; 3]> {

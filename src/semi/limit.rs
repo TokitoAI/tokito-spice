@@ -8,6 +8,7 @@ use super::bsim4::Network;
 use super::{resolved, vars, Core, Device, Kind, MosPoint, Out};
 
 mod hicum;
+mod soi;
 pub(super) mod zfet;
 
 /// Which voltages a device takes in an iteration of the search.
@@ -96,6 +97,7 @@ impl Input {
 pub(crate) struct Held {
     /// Controlling voltages in the frame of the device polarity:
     /// `vd`, `vbe vbc vsub`, `vgs vds vbs`, or `vgs vgd`.
+    /// SOI keeps its `vgs vds vbs` in physical polarity.
     v: [f64; 3],
     /// MOS threshold at those voltages.
     von: f64,
@@ -342,6 +344,7 @@ pub(crate) fn covers(d: &Device, temp: f64, tnom: f64) -> bool {
                 && match &core.kind {
                     Kind::Vbic(m) => m.sound(),
                     Kind::Hicum(m) => hicum::covers(m),
+                    Kind::Soi(m) => m.iteration().is_some(),
                     Kind::Fet(_) | Kind::Hfet(_) => zfet::covers(&core.kind),
                     Kind::Dio(_)
                     | Kind::Bjt(_)
@@ -420,6 +423,9 @@ pub(crate) fn initial(d: &Device, x: &[f64], temp: f64, tnom: f64) -> Option<Vec
         return hicum::initial(d, x, temp, tnom);
     }
     let mut local = d.local(x);
+    if let Kind::Soi(m) = &core.kind {
+        return m.iteration().map(|model| soi::initial(model, d, local));
+    }
     let off = d.params.get("off").is_some_and(|&v| v != 0.);
     let given = |name: &str| d.params.get(name).copied();
     if matches!(core.kind, Kind::Fet(_) | Kind::Hfet(_)) {
@@ -722,6 +728,13 @@ pub(crate) fn stamp(
     let held = &mut limits.held[index];
     let mut scratch = super::Scratch::default();
     let core = resolved(d, temp, tnom, &mut scratch)?;
+    if let Kind::Soi(m) = &core.kind {
+        if let Some(model) = m.iteration() {
+            let at = soi::expansion(model, d, x, held, phase);
+            let out = core.eval(&vars(&at), 1., false, None);
+            return stamp_tangent(d, x, &at, &out, y);
+        }
+    }
     match &core.kind {
         Kind::Hicum(_) => return hicum::stamp(d, index, x, (temp, tnom), limits, y),
         Kind::Fet(_) | Kind::Hfet(_) if zfet::covers(&core.kind) => {
@@ -898,8 +911,6 @@ pub(crate) fn stamp(
         }
     }
     let size = d.nodes.len();
-    let mut currents: Vec<f64> = out.i.iter().map(|i| i.v).collect();
-    let mut charges: Vec<f64> = out.q.iter().map(|q| q.v).collect();
     let history = |k| limits.history.get(2 * index + k).copied().unwrap_or(0.);
     let previous = (!held.at.is_empty()).then(|| [0, 1].map(|k| held.predicted(k, &at)));
     for (k, rows) in tested(core).into_iter().enumerate() {
@@ -962,6 +973,20 @@ pub(crate) fn stamp(
         limited = !asleep && (limited || !settled);
     }
     held.limited = limited;
+    let stamped = stamp_tangent(d, x, &at, &out, y)?;
+    held.at = at;
+    Ok(stamped)
+}
+
+fn stamp_tangent(
+    d: &Device,
+    x: &[f64],
+    at: &[f64],
+    out: &Out,
+    y: &mut crate::system::Load,
+) -> Result<(Vec<f64>, Vec<f64>), String> {
+    let mut currents: Vec<f64> = out.i.iter().map(|i| i.v).collect();
+    let mut charges: Vec<f64> = out.q.iter().map(|q| q.v).collect();
     for (i, &row) in d.nodes.iter().enumerate() {
         for (j, &col) in d.nodes.iter().enumerate() {
             let (g, c) = (out.i[i].g[j], out.q[i].g[j]);
@@ -970,10 +995,9 @@ pub(crate) fn stamp(
             charges[i] += c * (x[j] - at[j]);
         }
         if !currents[i].is_finite() || !charges[i].is_finite() {
-            return Err(format!("{}: non-finite device response", core.label));
+            return Err(format!("{}: non-finite device response", d.name));
         }
     }
-    held.at = at;
     Ok((currents, charges))
 }
 
