@@ -89,6 +89,12 @@ fn the_substrate_does_not_hold_up_the_search() {
             "q3 x y 0 n\nq4 y x 0 n off\n.model n pnp(is=1e-16)",
             [-0.05533389756217844, -0.7588800850206221],
         ),
+        (
+            "lateral pnp with biased substrate",
+            -0.9,
+            "vs s 0 -5\nq3 x y 0 s n\nq4 y x 0 s n off\n.model n pnp(is=1e-16)",
+            [-0.05533389449758941, -0.7588800840317688],
+        ),
     ]);
 }
 
