@@ -9,11 +9,18 @@
   eligible unbounded DC source sweeps. Rebuild and refactor the numerical
   Jacobian for each Newton correction.
   Reuse the sparse matrix layout for eligible unbounded AC sweeps and verify
-  each frequency solution against the original equations.
+  each frequency solution against the original equations. Use compensated
+  stamping and elimination for strongly imbalanced plain sparse AC matrices.
 - Preserve the DC bias when `.disto` uses a resistor's `ac=` value. Improve
   the extraction of small harmonics and intermodulation products.
 - Use the general DC bias solve for `.sens` to avoid spurious derivatives
   from roundoff at zero resistor voltage drop.
+- Allow large reverse-bias DC corrections for standalone diodes without
+  breakdown or tunneling, including models with series resistance. This also
+  improves the bias used by sensitivity, AC and transient startup.
+- Apply one junction `gmin` per active standalone diode. Physical current,
+  series conductance and charge retain their multiplier scaling. An explicit
+  `m=0` disables the instance.
 - Check BJT startup convergence per transistor copy and exclude substrate
   current from the collector or base convergence test it enters.
 - Evaluate derivatives only for the active pins of eligible unheated,
